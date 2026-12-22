@@ -38,7 +38,7 @@ public final class Home extends Page {
         super.onCreate(state);
         bridge = (Bridge) getApplication();
         startPage(false);
-        text(column, "COLORBACK  1.6.9    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
+        text(column, "COLORBACK  1.6.10    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
                 12, accent, true, 0);
         text(column, "侧滑跟手", 34, ink, true, 9);
         text(column, "左右边缘都能滑。滑回边缘松手可取消。", 15, muted, false, 6);
@@ -67,7 +67,7 @@ public final class Home extends Page {
         exclusions = button(options, "排除应用", false, v -> choose());
         controls(false);
         button(column, "测试左右侧滑与逐层返回", true, v -> startActivity(new Intent(this, Probe.class)));
-        text(column, "基础作用域为系统框架和系统界面。返回桌面瞬间有壁纸模糊时，另勾选「系统桌面」；应用侧滑会跳过上一页的，单独勾选该应用。不要全选，升级或调整作用域后请重启手机。", 13, muted, false, 20);
+        text(column, "基础作用域为系统框架、系统界面和系统桌面。应用侧滑会跳过上一页的，单独勾选该应用。不要全选，升级或调整作用域后请重启手机。", 13, muted, false, 20);
     }
 
     private Switch option(LinearLayout box, String label) {

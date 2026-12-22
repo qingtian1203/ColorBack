@@ -10,7 +10,7 @@ with ZipFile(apk) as z:
     assert len(z.namelist()) == len(set(z.namelist()))
     assert [n for n in z.namelist() if n.endswith('.dex')] == ['classes.dex']
     assert z.getinfo('resources.arsc').compress_type == 0
-    assert z.read('META-INF/xposed/scope.list').splitlines() == [b'system', b'com.android.systemui']
+    assert z.read('META-INF/xposed/scope.list').splitlines() == [b'system', b'com.android.systemui', b'com.android.launcher']
     assert z.read('META-INF/xposed/java_init.list').strip() == b'local.pma120.colorback.Entry'
     props = dict(s.split('=', 1) for s in z.read('META-INF/xposed/module.prop').decode().splitlines() if s)
     assert props['minApiVersion'] == '102' and props['staticScope'] == 'false'
@@ -41,6 +41,6 @@ assert 'E: uses-permission' not in manifest
 assert 'android:enableOnBackInvokedCallback(0x0101066c)=(type 0x12)0x0' in manifest
 assert 'local.pma120.colorback.XposedService' in manifest
 assert 'android.intent.category.LAUNCHER' in manifest
-assert '1.6.9' in manifest
+assert '1.6.10' in manifest
 assert 'E: receiver' not in manifest
-print('APK verified: two suggested system scopes, optional app scopes; no permissions, tests or Xposed API stubs.')
+print('APK verified: three suggested system scopes, optional app scopes; no permissions, tests or Xposed API stubs.')
