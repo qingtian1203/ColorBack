@@ -34,13 +34,13 @@ assert all(c.startswith(('Llocal/pma120/colorback/', 'Lio/github/libxposed/servi
            or c == 'Lcom/android/tools/r8/RecordTag;' for c in classes)
 assert 'Lio/github/libxposed/service/XposedProvider;' in classes
 assert 'Llocal/pma120/colorback/Check;' not in classes
-for name in ['Entry', 'Bridge', 'Home', 'Page', 'Policy', 'Probe', 'Direction', 'HomeRoute', 'InApp', 'InApp$ChatRelay', 'Reveal', 'Trace']:
+for name in ['Entry', 'Bridge', 'Home', 'Page', 'Policy', 'Probe', 'Direction', 'HomeRoute', 'InApp', 'InApp$ChatRelay', 'Reveal', 'Trace', 'ArrowHint', 'ArrowHint$ArrowView']:
     assert f'Llocal/pma120/colorback/{name};' in classes
 manifest = subprocess.check_output(['aapt', 'dump', 'xmltree', apk, 'AndroidManifest.xml'], text=True)
 assert 'E: uses-permission' not in manifest
 assert 'android:enableOnBackInvokedCallback(0x0101066c)=(type 0x12)0x0' in manifest
 assert 'local.pma120.colorback.XposedService' in manifest
 assert 'android.intent.category.LAUNCHER' in manifest
-assert '1.5.0' in manifest
+assert '1.6.0' in manifest
 assert 'E: receiver' not in manifest
 print('APK verified: two suggested system scopes, optional app scopes; no permissions, tests or Xposed API stubs.')

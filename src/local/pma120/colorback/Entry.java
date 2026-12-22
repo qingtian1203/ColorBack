@@ -43,7 +43,7 @@ public final class Entry extends XposedModule {
                         || info.uid % 100000 < 10000 || process.equals("local.pma120.colorback")
                         || process.equals("com.android.launcher") || process.equals("com.android.settings")) return;
                 watchPolicy();
-                if (!snapshot.more || !snapshot.allowsPage(process)) return;
+                if (!snapshot.allowsPage(process)) return;
                 inApp = new InApp(this, process, param.getClassLoader());
                 inApp.install();
                 log(Log.INFO, TAG, "In-app progress observer registered");
@@ -137,10 +137,7 @@ public final class Entry extends XposedModule {
                 if (!(original instanceof Integer value) || value != 1 || (int) chain.getArg(1) != 1) return original;
                 Bundle config = (Bundle) chain.getArg(0);
                 String component = (String)chain.getArg(2);
-                if (!snapshot.immediateHome(config, 1, component, value)) {
-                    if ("com.tencent.mm/.ui.LauncherUI".equals(component)) mark(Trace.DEFERRED_CHAT);
-                    return original;
-                }
+                if (!snapshot.immediateHome(config, 1, component, value)) return original;
                 Object source = singleton.invoke(null);
                 if (source == null || !feature.getBoolean(source) || !setting.getBoolean(source)) return original;
                 if (noted.compareAndSet(false, true)) log(Log.INFO, TAG, "First swipe: default home delay cleared");

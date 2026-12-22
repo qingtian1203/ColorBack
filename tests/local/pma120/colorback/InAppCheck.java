@@ -24,12 +24,12 @@ public final class InAppCheck {
     }
     final Map<Method,Hooker> hooks = new HashMap<>();
     final List<String> logs = new ArrayList<>();
-    boolean more = true;
+    boolean arrowOn = true;
     Set<String> exclusions = Set.of();
     SharedPreferences.OnSharedPreferenceChangeListener changed;
     final SharedPreferences prefs = proxy(SharedPreferences.class,(o,m,a)->switch(m.getName()) {
         case "getString" -> TraceCheck.session();
-        case "getBoolean" -> !Policy.MORE.equals(a[0]) || more;
+        case "getBoolean" -> Policy.HINT.equals(a[0]) ? arrowOn : true;
         case "getStringSet" -> exclusions;
         case "registerOnSharedPreferenceChangeListener" -> { changed=(SharedPreferences.OnSharedPreferenceChangeListener)a[0]; yield null; }
         default -> throw new AssertionError(m);
@@ -87,9 +87,7 @@ public final class InAppCheck {
         String pkg = InApp.WECHAT;
         load(pkg,pkg+":push",0); load(pkg,pkg,1); load(pkg,pkg,128);
         exclusions = Set.of(pkg); load(pkg,pkg,0);
-        exclusions = Set.of(); more=false; load(pkg,pkg,0);
-        ok(hooks.isEmpty());
-        more = true; load(pkg,pkg,0); ok(hooks.size()==7);
+        exclusions = Set.of(); load(pkg,pkg,0); ok(hooks.size()==7);
         LauncherUI a = new LauncherUI();
         WindowOnBackInvokedDispatcher d = a.d;
         d.config.putBoolean("isOverride",false); d.config.putInt("enable",1); d.config.putInt("whitelist_enforce",1);
@@ -106,9 +104,11 @@ public final class InAppCheck {
         ok(d.getTopCallback()!=a.system && d.mAllCallbacks.size()==2);
         ok(d.getTopCallback() instanceof OnBackAnimationCallback);
         OnBackAnimationCallback sdk = (OnBackAnimationCallback)d.getTopCallback();
-        sdk.onBackStarted(new BackEvent(1,0,1000)); sdk.onBackProgressed(new BackEvent(1,.6f,412));
-        ok(chat.getTranslationX()==-588); sdk.onBackCancelled(); Handler.advance(300);
-        ok(chat.getTranslationX()==0 && a.commits==0);
+        sdk.onBackStarted(new BackEvent(1,0,1000,900)); sdk.onBackProgressed(new BackEvent(1,.6f,412,900));
+        ok(chat.getTranslationX()==-588 && root.getChildCount()==3);
+        ok(root.children().stream().anyMatch(v -> Math.abs(v.getRotation()-25.2f)<0.01f));
+        sdk.onBackCancelled(); Handler.advance(300);
+        ok(chat.getTranslationX()==0 && a.commits==0 && root.getChildCount()==2);
         ok(a.events.stream().anyMatch(e->e.code==Trace.ARMED) && a.events.stream().anyMatch(e->e.code==Trace.LAYERS));
         d.config.putBoolean("isOverride",true);
         var w = d.new OnBackInvokedCallbackWrapper();
@@ -120,7 +120,12 @@ public final class InAppCheck {
             ok(Math.abs(chat.getTranslationX()) < 320 && chat.getTranslationX()!=0);
             Handler.advance(300); ok(chat.getTranslationX()==0 && a.commits==0);
         }
-        begin(w,0); drag(w,0); emit(w,"onBackInvoked"); ok(a.commits==1 && chat.getTranslationX()==0);
+        arrowOn=false; changed.onSharedPreferenceChanged(prefs,Policy.HINT); Handler.advance(1);
+        begin(w,1); drag(w,1); ok(chat.getTranslationX()==-320 && root.getChildCount()==2);
+        emit(w,"onBackCancelled"); Handler.advance(300); ok(chat.getTranslationX()==0);
+        arrowOn=true; changed.onSharedPreferenceChanged(prefs,Policy.HINT); Handler.advance(1);
+        begin(w,0); drag(w,0); emit(w,"onBackInvoked");
+        ok(a.commits==1 && chat.getTranslationX()==0 && root.getChildCount()==2);
         begin(w,0); drag(w,0); chat.setTranslationX(16); emit(w,"onBackCancelled"); Handler.advance(260);
         ok(chat.getTranslationX()==16); chat.setTranslationX(0);
         begin(w,1); drag(w,1); Handler.advance(4100); ok(chat.getTranslationX()==0);
@@ -157,7 +162,7 @@ public final class InAppCheck {
         var again=d.new OnBackInvokedCallbackWrapper(); begin(again,0); drag(again,0);
         exclusions=Set.of(pkg); changed.onSharedPreferenceChanged(prefs,Policy.EXCLUDE); Handler.advance(1);
         ok(chat.getTranslationX()==0 && d.getTopCallback()==a.system && tree.listener==null && tree.focus==null);
-        sdk.onBackStarted(new BackEvent(0,0,0)); sdk.onBackProgressed(new BackEvent(0,.7f,640));
+        sdk.onBackStarted(new BackEvent(0,0,0,0)); sdk.onBackProgressed(new BackEvent(0,.7f,640,0));
         ok(chat.getTranslationX()==0 && root.getTranslationX()==0);
         emit(a,"onPause"); ok(logs.contains("In-app: layers") && logs.contains("In-app: light"));
         ok(logs.stream().noneMatch(s->s.startsWith("Skipped") || s.contains(pkg)));
@@ -181,7 +186,7 @@ public final class InAppCheck {
         input.clipped=false; Handler.advance(400); // only translation changed, no layout notification
         ok(a.d.getTopCallback() instanceof OnBackAnimationCallback);
         var cb=(OnBackAnimationCallback)a.d.getTopCallback();
-        cb.onBackStarted(new BackEvent(0,0,0)); cb.onBackProgressed(new BackEvent(0,.5f,444));
+        cb.onBackStarted(new BackEvent(0,0,0,0)); cb.onBackProgressed(new BackEvent(0,.5f,444,0));
         ok(chat.getTranslationX()==444 && root.getTranslationX()==0);
         cb.onBackInvoked(); ok(a.commits==1 && chat.getTranslationX()==0);
         chat.visibility=8; Handler.advance(100); ok(a.d.getTopCallback()==a.system);

@@ -28,7 +28,7 @@ public final class Home extends Page {
     private TextView status, system, exclusions;
     private TextView diagnostic, toggle;
     private final Runnable redraw = this::showDiagnostic;
-    private Switch enabled, more, home;
+    private Switch enabled, home, arrow;
     private SharedPreferences prefs;
     private Policy current = Policy.OFF;
     private int request;
@@ -38,7 +38,7 @@ public final class Home extends Page {
         super.onCreate(state);
         bridge = (Bridge) getApplication();
         startPage(false);
-        text(column, "COLORBACK  1.5    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
+        text(column, "COLORBACK  1.6    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
                 12, accent, true, 0);
         text(column, "侧滑跟手", 34, ink, true, 9);
         text(column, "左右边缘都能滑。滑回边缘松手可取消。", 15, muted, false, 6);
@@ -56,14 +56,14 @@ public final class Home extends Page {
         showDiagnostic();
         LinearLayout options = panel();
         enabled = option(options, "双向跟手返回");
-        enabled.setOnClickListener(v -> save(new Policy(enabled.isChecked(), current.excluded, current.more, current.home)));
+        enabled.setOnClickListener(v -> save(new Policy(enabled.isChecked(), current.excluded, current.home, current.arrow)));
         text(options, "左侧内滑，当前页向右移；右侧内滑，当前页向左移。滑回边缘可取消。", 14, muted, false, 3);
-        more = option(options, "扩展到更多页面");
-        more.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, more.isChecked(), current.home)));
-        text(options, "应用内跟手（实验）：在 LSPosed 另勾选微信等需要适配的应用，重开后生效。找不到上一页时只轻移当前页。", 14, muted, false, 3);
         home = option(options, "返回桌面也跟手 · 首滑触发");
-        home.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, current.more, home.isChecked())));
-        text(options, "实验：系统判定回桌面时尝试从第一次侧滑就预览，不替你确认退出。微信主窗口与指定页面保留原厂等待；排除名单非空时保留原厂桌面动画。", 14, muted, false, 3);
+        home.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, home.isChecked(), current.arrow)));
+        text(options, "系统判定回桌面时从第一次侧滑就预览，不替你确认退出。排除名单非空时保留原厂桌面动画。", 14, muted, false, 3);
+        arrow = option(options, "方向提示");
+        arrow.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, current.home, arrow.isChecked())));
+        text(options, "应用内返回时，在滑入一侧显示返回箭头，随手势方向倾斜，取消时回弹消失。只在模块接管的应用内手势出现。", 14, muted, false, 3);
         exclusions = button(options, "排除应用", false, v -> choose());
         controls(false);
         button(column, "测试左右侧滑与逐层返回", true, v -> startActivity(new Intent(this, Probe.class)));
@@ -104,8 +104,8 @@ public final class Home extends Page {
 
     private void controls(boolean ready) {
         enabled.setEnabled(ready);
-        more.setEnabled(ready && enabled.isChecked());
         home.setEnabled(ready && enabled.isChecked());
+        arrow.setEnabled(ready && enabled.isChecked());
         exclusions.setEnabled(ready);
         exclusions.setAlpha(ready ? 1f : 0.45f);
     }
@@ -137,7 +137,7 @@ public final class Home extends Page {
             }
             if (!server) return "未检测到系统框架加载，请重启核对";
             if (!ui) return "未检测到系统界面加载，右滑方向可能不生效";
-            return "基础作用域已加载\n微信：" + (!policy.enabled || !policy.more ? "应用内跟手已关闭"
+            return "基础作用域已加载\n微信：" + (!policy.enabled ? "应用内跟手已关闭"
                     : policy.excluded.contains(InApp.WECHAT) ? "已排除"
                     : !scope.contains(InApp.WECHAT) ? "未勾选应用内适配"
                     : chat ? "主进程已加载，请实测" : "已勾选，请彻底退出微信再打开");
@@ -151,8 +151,8 @@ public final class Home extends Page {
         prefs = null;
         controls(false);
         enabled.setChecked(false);
-        more.setChecked(false);
         home.setChecked(false);
+        arrow.setChecked(false);
         system.setText(nativeState());
         if (!Policy.matchesDevice()) {
             status.setText("仅适配 OPPO PMA120 · Android 17");
@@ -185,8 +185,8 @@ public final class Home extends Page {
 
     private void renderOptions() {
         enabled.setChecked(current.enabled);
-        more.setChecked(current.more);
         home.setChecked(current.home);
+        arrow.setChecked(current.arrow);
         exclusions.setText("排除应用   ·   " + current.excluded.size() + " 个");
         controls(prefs != null);
     }
@@ -199,8 +199,8 @@ public final class Home extends Page {
         bridge.worker.execute(() -> {
             boolean ok;
             try {
-                ok = p.edit().putBoolean(Policy.ON, next.enabled).putBoolean(Policy.MORE, next.more)
-                        .putBoolean(Policy.HOME, next.home)
+                ok = p.edit().putBoolean(Policy.ON, next.enabled)
+                        .putBoolean(Policy.HOME, next.home).putBoolean(Policy.HINT, next.arrow)
                         .putStringSet(Policy.EXCLUDE, new HashSet<>(next.excluded)).commit();
             } catch (RuntimeException e) { ok = false; }
             final boolean saved = ok;
@@ -256,7 +256,7 @@ public final class Home extends Page {
                             .setMultiChoiceItems(names, checks, (dialog, i, checked) -> {
                                 if (checked) selected.add(apps.get(i)); else selected.remove(apps.get(i));
                             }).setNegativeButton("取消", null)
-                            .setPositiveButton("保存", (d, b) -> save(new Policy(current.enabled, selected, current.more, current.home)))
+                            .setPositiveButton("保存", (d, b) -> save(new Policy(current.enabled, selected, current.home, current.arrow)))
                             .show();
                 });
             } catch (RuntimeException e) {

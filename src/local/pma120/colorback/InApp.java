@@ -28,15 +28,17 @@ final class InApp {
     private final String pkg;
     private final Class<?> wrapper, motion, animator;
     private final Field dispatcher, callback, handler, animation, priorities, actual;
-    private final Method context, top, bundle, edge, progress, touch;
+    private final Method context, top, bundle, edge, progress, touch, y;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean ready;
     // Only the main looper touches state below.
     private Object active, localAnimator;
     private Activity activity;
     private int side;
+    private Float startY;
     private long deadline;
     private Reveal current;
+    private ArrowHint arrow;
     private ChatWatch watch;
     private boolean loggedStart, loggedLight, loggedLayers;
 
@@ -60,6 +62,9 @@ final class InApp {
         edge = method(motion, "getSwipeEdge");
         progress = method(motion, "getProgress");
         touch = method(motion, "getTouchX");
+        Method touchY = null;
+        try { touchY = method(motion, "getTouchY"); } catch (ReflectiveOperationException missing) { /* optional */ }
+        y = touchY;
     }
 
     private static Field field(Class<?> c, String name) throws ReflectiveOperationException {
@@ -147,7 +152,7 @@ final class InApp {
 
     private boolean enabled() {
         Policy p = owner.policy();
-        return p.more && p.allowsPage(pkg);
+        return p.allowsPage(pkg);
     }
 
     private static boolean permitted(Bundle b) {
@@ -162,6 +167,7 @@ final class InApp {
                 if (!enabled()) return;
                 int swipe = (int) edge.invoke(event);
                 if (swipe != 0 && swipe != 1) return;
+                startY = y == null ? null : (Float) y.invoke(event);
                 Object d = dispatcher.get(token), cb = original(token);
                 if (cb == null || top.invoke(d) != cb) return;
                 Object source = context.invoke(d);
@@ -212,6 +218,8 @@ final class InApp {
         if (!current.move(p, touchX)) { reset(false); return; }
         deadline = SystemClock.uptimeMillis() + 4000;
         if (first) report(activity, current.layered() ? Trace.LAYERS : Trace.LIGHT);
+        if (arrow == null && owner.policy().arrow) arrow = ArrowHint.show(activity, side, startY);
+        if (arrow != null) arrow.update(p);
         if (current.layered()) {
             if (!loggedLayers) { loggedLayers = true; note("layers"); }
         } else if (!loggedLight) { loggedLight = true; note("light"); }
@@ -233,6 +241,12 @@ final class InApp {
         main.removeCallbacks(expire);
         if (active != null && current == null) report(activity, Trace.DROPPED);
         active = localAnimator = activity = null;
+        ArrowHint hint = arrow;
+        arrow = null;
+        if (hint != null) {
+            if (animate) hint.cancel();
+            else hint.remove();
+        }
         if (current != null) {
             if (animate) {
                 main.postDelayed(expire, 250); // release the view even if detached during the spring
@@ -268,6 +282,7 @@ final class InApp {
                 reset(false);
                 int edge = event.getSwipeEdge();
                 if (edge != 0 && edge != 1) return;
+                startY = event.getTouchY();
                 Object d = window(source.host);
                 if (d == null || top.invoke(d) != this || !allowedRelay((Bundle) bundle.invoke(d))) {
                     source.onGlobalLayout();

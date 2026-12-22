@@ -6,7 +6,7 @@ mkdir -p build "$DEPS"
 python3 tools/deps.py "$DEPS"
 out=$(mktemp -d "$PWD/build/test.XXXXXXXX")
 cp="$DEPS/api.jar:$SDK_JAR"
-javac --release 17 -cp "$cp" -d "$out" src/local/pma120/colorback/{Policy,Entry,Direction,HomeRoute,InApp,Reveal,Trace}.java \
+javac --release 17 -cp "$cp" -d "$out" src/local/pma120/colorback/{Policy,Entry,Direction,HomeRoute,InApp,Reveal,Trace,ArrowHint}.java \
     tests/android/*/*.java tests/android/content/pm/*.java tests/com/android/server/wm/*.java tests/com/android/wm/shell/back/*.java \
     tests/com/tencent/mm/{ui,pluginsdk/ui/chat}/*.java \
     tests/local/pma120/colorback/*.java

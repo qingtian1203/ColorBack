@@ -3,6 +3,7 @@ package local.pma120.colorback;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -10,27 +11,23 @@ import java.util.Set;
 /** No framework or app UI references: this class also runs inside system_server. */
 final class Policy {
     static final String GROUP = "colorback_v1", ON = "enabled", EXCLUDE = "excluded";
-    static final String UI = "com.android.systemui", MORE = "more_pages", HOME = "return_home";
+    static final String UI = "com.android.systemui", HOME = "return_home", HINT = "hint_arrow";
     static final String SWITCH = "isSettingEnableForPredictiveAnimation";
     static final String CONFIG = "app_config";
     static final Policy OFF = new Policy(false, Collections.emptySet());
     final boolean enabled;
-    final boolean more;
     final boolean home;
+    final boolean arrow;
     final Set<String> excluded;
 
     Policy(boolean on, Set<String> packages) {
         this(on, packages, true, true);
     }
 
-    Policy(boolean on, Set<String> packages, boolean extendPageTypes) {
-        this(on, packages, extendPageTypes, true);
-    }
-
-    Policy(boolean on, Set<String> packages, boolean extendPageTypes, boolean returnHome) {
+    Policy(boolean on, Set<String> packages, boolean returnHome, boolean showArrow) {
         enabled = on;
-        more = extendPageTypes;
         home = returnHome;
+        arrow = showArrow;
         excluded = Collections.unmodifiableSet(new HashSet<>(packages));
     }
 
@@ -41,8 +38,8 @@ final class Policy {
 
     static Policy from(SharedPreferences prefs) {
         return new Policy(prefs.getBoolean(ON, true),
-                prefs.getStringSet(EXCLUDE, Collections.emptySet()), prefs.getBoolean(MORE, true),
-                prefs.getBoolean(HOME, true));
+                prefs.getStringSet(EXCLUDE, Collections.emptySet()), prefs.getBoolean(HOME, true),
+                prefs.getBoolean(HINT, true));
     }
 
     boolean allowsPage(String pkg) {
@@ -53,30 +50,17 @@ final class Policy {
     boolean extendType(String pkg, int type) {
         // BackNavigationInfo: CROSS_ACTIVITY = 2, CROSS_TASK = 3. Never reclassify
         // a dialog, return-to-home, callback, or an application-owned router.
-        return more && (type == 2 || type == 3) && allowsPage(pkg);
+        return (type == 2 || type == 3) && allowsPage(pkg);
     }
 
-    /** Only the ROM's implicit 1 (first-swipe deferral), not a package/page-specific value.
-     * At this point the system has selected HOME, but has not prepared a transition yet. */
+    /** The ROM delays the first predictive animation by default (1). The user opts into
+     * first-swipe feedback globally, so only genuine opt-outs keep the delay. */
     boolean immediateHome(Bundle config, int type, String component, int delay) {
-        if (!enabled || !home || !excluded.isEmpty() || type != 1 || delay != 1
-                || config == null || component == null || config.containsKey("delay_time")
-                || !config.getBoolean("isOverride", false) || config.getBoolean("isDisableAnim", false)
-                || config.getBoolean("systemApp", false) || config.getBoolean("isSystemApp", false)
-                || config.getInt("whitelist_enforce", -1) != 1 || config.getInt("enable", -1) != 1) return false;
-        String pkg = config.getString("packageName");
-        if (!allowsPage(pkg) || pkg.equals("com.android.settings") || !component.startsWith(pkg + "/")
-                || component.length() <= pkg.length() + 1) return false;
-        // This activity also hosts embedded pages; their default back must not preview the desktop.
-        if (pkg.equals("com.tencent.mm") && (component.endsWith("/.ui.LauncherUI")
-                || component.endsWith("/com.tencent.mm.ui.LauncherUI"))) return false;
-        if (config.containsKey("activity_config")) {
-            java.util.ArrayList<Bundle> pages = config.getParcelableArrayList("activity_config", Bundle.class);
-            if (pages == null) return false;
-            for (Bundle page : pages) {
-                if (page == null || page.getString("cmp_name") == null
-                        || component.equals(page.getString("cmp_name"))) return false;
-            }
+        if (!enabled || !home || type != 1 || delay != 1) return false;
+        if (config != null) {
+            if (config.getBoolean("isDisableAnim", false)) return false;
+            String pkg = config.getString("packageName");
+            if (pkg != null && !pkg.isEmpty() && excluded.contains(pkg)) return false;
         }
         return true;
     }

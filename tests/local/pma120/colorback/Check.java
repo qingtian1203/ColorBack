@@ -17,7 +17,7 @@ public final class Check {
     private static final String CFG = "app_config";
     private static final OplusGlobalPredictiveBackAppReader rom = OplusGlobalPredictiveBackAppReader.getInstance();
     private static Hooker hooker, typeHook, timingHook, probeHook;
-    private static boolean more = true, home = true;
+    private static boolean home = true;
     private static SharedPreferences.OnSharedPreferenceChangeListener listener;
     private static int checks, calls;
     private static boolean enabled = true;
@@ -96,26 +96,16 @@ public final class Check {
     private static void timingChecks(SharedPreferences prefs, Bundle created) throws Throwable {
         String name=PKG+"/.Main";
         Bundle b=new Bundle(created);
-        expect(delay(b,1,name,1)==1);
-        b.putBoolean("isOverride",true);
-        expect(delay(b,1,name,1)==0 && b.getBoolean("isOverride",false));
+        expect(delay(b,1,name,1)==0);
         probeChecks(b,name,1,Trace.TIMING);
         probeChecks(b,name,4,0);
         for(int t : new int[]{0,2,3,4,100}) expect(delay(b,t,name,1)==1);
         for(int old : new int[]{-1,0,2,1000}) expect(delay(b,1,name,old)==old);
-        for(String key : new String[]{"isDisableAnim","systemApp","isSystemApp"}) {
-            Bundle block=new Bundle(b); block.putBoolean(key,true); expect(delay(block,1,name,1)==1);
-        }
-        for(String key : new String[]{"enable","whitelist_enforce"}) {
-            Bundle block=new Bundle(b); block.putInt(key,0); expect(delay(block,1,name,1)==1);
-        }
-        expect(delay(b,1,"unknown/.Main",1)==1);
+        Bundle block=new Bundle(b); block.putBoolean("isDisableAnim",true); expect(delay(block,1,name,1)==1);
+        expect(delay(b,1,"unknown/.Main",1)==0);
         Bundle wx=new Bundle(b); wx.putString("packageName","com.tencent.mm");
-        expect(delay(wx,1,"com.tencent.mm/.ui.LauncherUI",1)==1);
-        probeChecks(wx,"com.tencent.mm/.ui.LauncherUI",1,Trace.DEFERRED_CHAT);
-        Bundle page=new Bundle(); page.putString("cmp_name",name); page.putInt("delay_time",1);
-        Bundle explicit=new Bundle(b); explicit.putParcelableArrayList("activity_config",new java.util.ArrayList<>(java.util.List.of(page)));
-        expect(delay(explicit,1,name,1)==1 && delay(explicit,1,PKG+"/.Other",1)==0);
+        expect(delay(wx,1,"com.tencent.mm/.ui.LauncherUI",1)==0);
+        probeChecks(wx,"com.tencent.mm/.ui.LauncherUI",1,Trace.TIMING);
         home=false; listener.onSharedPreferenceChanged(prefs,Policy.HOME); expect(delay(b,1,name,1)==1);
         home=true; listener.onSharedPreferenceChanged(prefs,Policy.HOME);
         rom.setSetting(false); expect(delay(b,1,name,1)==1); rom.setSetting(true);
@@ -126,7 +116,7 @@ public final class Check {
 
     public static void main(String[] args) throws Throwable {
         SharedPreferences prefs = proxy(SharedPreferences.class, (obj,m,a) -> switch (m.getName()) {
-            case "getBoolean" -> Policy.MORE.equals(a[0]) ? more : Policy.HOME.equals(a[0]) ? home : enabled;
+            case "getBoolean" -> Policy.HOME.equals(a[0]) ? home : enabled;
             case "getString" -> TraceCheck.session();
             case "getStringSet" -> exclude;
             case "registerOnSharedPreferenceChangeListener" -> {
@@ -168,14 +158,11 @@ public final class Check {
         expect(!Policy.matchesDevice());
         Build.VERSION.SDK_INT = 37;
         e.onSystemServerStarting(Check.class::getClassLoader);
-        expect(hooker != null && listener != null && typeHook != null);
+        expect(hooker != null && listener != null && typeHook != null && timingHook != null && probeHook != null);
         for (int t : new int[]{-1,0,1,2,3,4,5,42}) {
             expect(unsupported(t, true) == (t != 2 && t != 3));
             expect(!unsupported(t, false));
         }
-        more = false; listener.onSharedPreferenceChanged(prefs, Policy.MORE);
-        expect(unsupported(2, true));
-        more = true; listener.onSharedPreferenceChanged(prefs, Policy.MORE);
         rom.setSetting(false); expect(unsupported(3, true)); rom.setSetting(true);
         expect(call(PKG, null, null, false) == null);
         expect(call(PKG, false, null, false) == null);
