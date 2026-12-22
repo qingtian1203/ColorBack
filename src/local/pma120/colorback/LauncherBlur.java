@@ -25,13 +25,12 @@ final class LauncherBlur {
         if (blur.getReturnType() != boolean.class || Modifier.isStatic(blur.getModifiers())
                 || instant.getReturnType() != void.class || Modifier.isStatic(instant.getModifiers()))
             throw new NoSuchMethodException("OplusDepthController blur");
+        FolderMotion folders = new FolderMotion();
+        folders.install(owner, loader);
+        // Never swallow resets: the launcher clears the previous effect before
+        // opening a folder and may submit its last zero after animation end.
         owner.hook(blur).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Policy p = owner.policy();
-            return (p.enabled && p.home) ? false : chain.proceed();
-        });
-        owner.hook(instant).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Policy p = owner.policy();
-            if (p.enabled && p.home) return null;
+            if ((float)chain.getArg(0) > 0f && folders.suppress(owner.policy())) return false;
             return chain.proceed();
         });
         // Every other launcher background blur funnels through these two chokes:
@@ -42,9 +41,9 @@ final class LauncherBlur {
                 manager.getDeclaredMethod("setBackgroundBlurRadius", view, int.class, param)}) {
             if (!Modifier.isStatic(m.getModifiers()) || m.getReturnType() != void.class)
                 throw new NoSuchMethodException("OplusBlurManager overload");
+            int radius = m.getParameterTypes()[0] == view ? 1 : 2;
             owner.hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-                Policy p = owner.policy();
-                if (p.enabled && p.home) return null;
+                if ((int)chain.getArg(radius) > 0 && folders.suppress(owner.policy())) return null;
                 return chain.proceed();
             });
         }
@@ -52,8 +51,7 @@ final class LauncherBlur {
         if (Modifier.isStatic(transaction.getModifiers()) || transaction.getReturnType() != tx)
             throw new NoSuchMethodException("Transaction.setBackgroundBlurRadius");
         owner.hook(transaction).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Policy p = owner.policy();
-            if (p.enabled && p.home) return chain.getThisObject();
+            if ((int)chain.getArg(1) > 0 && folders.suppress(owner.policy())) return chain.getThisObject();
             return chain.proceed();
         });
         // View-level icon blur: WorkSpaceScrimView applies a RenderEffect over
@@ -70,24 +68,16 @@ final class LauncherBlur {
                 || currentBlur.getReturnType() != float.class || Modifier.isStatic(currentBlur.getModifiers())
                 || currentIcon.getReturnType() != float.class || Modifier.isStatic(currentIcon.getModifiers()))
             throw new NoSuchMethodException("icon blur");
-        owner.hook(iconBlur).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Policy p = owner.policy();
-            if (p.enabled && p.home) return null;
-            return chain.proceed();
-        });
-        owner.hook(iconInstant).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Policy p = owner.policy();
-            if (p.enabled && p.home) return null;
-            return chain.proceed();
-        });
-        owner.hook(currentBlur).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Policy p = owner.policy();
-            return (p.enabled && p.home) ? 0f : chain.proceed();
-        });
-        owner.hook(currentIcon).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-            Policy p = owner.policy();
-            return (p.enabled && p.home) ? 0f : chain.proceed();
-        });
+        for (Method m : new Method[]{instant, iconBlur, iconInstant}) {
+            owner.hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                if ((float)chain.getArg(0) > 0f && folders.suppress(owner.policy())) return null;
+                return chain.proceed();
+            });
+        }
+        for (Method m : new Method[]{currentBlur, currentIcon}) {
+            owner.hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain ->
+                    folders.suppress(owner.policy()) ? 0f : chain.proceed());
+        }
         try {
             installBackIcons(owner, loader);
             owner.log(Log.INFO, "ColorBack", "Launcher: icon guard scoped to predictive back");
@@ -98,7 +88,7 @@ final class LauncherBlur {
         try {
             owner.deoptimize(depth.getDeclaredMethod("g", depth, float.class));
         } catch (ReflectiveOperationException | RuntimeException | XposedFrameworkError ignored) { }
-        owner.log(Log.INFO, "ColorBack", "Launcher: wallpaper depth blur suppressed");
+        if (folders.ready()) owner.log(Log.INFO, "ColorBack", "Launcher: wallpaper depth blur suppressed");
     }
 
     /** Swipe-up needs the original icon hidden while the floating icon lands.

@@ -179,6 +179,74 @@ public final class InAppCheck {
         enabled = true; changed.onSharedPreferenceChanged(prefs, Policy.ON);
         ok(icon.hideCalls == 7 && bubble.hideCalls == 7);
     }
+    void exerciseFolderMotion() throws Throwable {
+        var layer = new com.android.launcher3.OplusDragLayer();
+        var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
+        var scrim = new com.android.launcher3.views.WorkSpaceScrimView();
+        var tx = new android.view.SurfaceControl.Transaction();
+        var sc = new android.view.SurfaceControl();
+        var param = new com.oplus.graphics.OplusBlurParam();
+        // animateOpen resets icon blur before the drag layer builds the animation.
+        invoke(depth, "setIconBlurWithoutAnim", true, 0f, false);
+        invoke(scrim, "setIconBlur", true, 0f, false);
+        layer.prepare = () -> {
+            ok((float)invoke(depth, "getCurrentBlur", true) == depth.blur);
+            ok((float)invoke(depth, "getCurrentIconBlur", true) == depth.iconBlur);
+            invoke(depth, "setBlurWithoutAnim", true, 0.45f, true);
+        };
+        var opening = layer.next = new android.animation.Animator();
+        invoke(layer, "showGaussianBlurViewForFolder", true);
+        // Later frames carry mirror scale in the vendor blur transaction.
+        ok(Boolean.TRUE.equals(invoke(depth, "setBlur", true, 0.75f, true)));
+        invoke(null, "setBackgroundBlurRadius", true, tx, sc, 135, param);
+        invoke(null, "setBackgroundBlurRadius", true, tx, sc, 135);
+        invoke(null, "setBackgroundBlurRadius", true, new View(), 135, param);
+        ok(invoke(tx, "setBackgroundBlurRadius", true, sc, 135) == tx && sc.blur == 135);
+        invoke(depth, "setIconBlurWithoutAnim", true, 0.5f, true);
+        invoke(scrim, "setIconBlur", true, 0.5f, true);
+        var closing = layer.next = new android.animation.Animator();
+        invoke(layer, "hideGaussianBlurViewForFolder", true, true);
+        opening.cancel(); // a late end from the old animation must not end the new one
+        ok(Boolean.TRUE.equals(invoke(depth, "setBlur", true, 0.2f, true)));
+        closing.end();
+        ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.2f, true)));
+        invoke(null, "setBackgroundBlurRadius", false, tx, sc, 135, param);
+        // Delayed zero-radius cleanup is safe even after the animation ends.
+        invoke(depth, "setBlurWithoutAnim", true, 0f, true);
+        invoke(depth, "setBlur", true, 0f, true);
+        invoke(null, "setBackgroundBlurRadius", true, tx, sc, 0, param);
+        ok(invoke(tx, "setBackgroundBlurRadius", true, sc, 0) == tx && sc.blur == 0);
+
+        var interrupted = layer.next = new android.animation.Animator();
+        invoke(layer, "showGaussianBlurViewForFolder", true);
+        interrupted.cancel();
+        invoke(scrim, "setIconBlur", false, 0.5f, true);
+        layer.next = new android.animation.Animator() {
+            @Override public void start() { super.start(); end(); }
+        };
+        invoke(layer, "showGaussianBlurViewForFolder", true);
+        invoke(depth, "setBlur", false, 0.2f, true);
+        invoke(layer, "hideGaussianBlurViewForFolder", true, false);
+        ok((float)invoke(depth, "getCurrentBlur", false) == 0f);
+        layer.prepare = () -> { throw new IllegalStateException("interrupted"); };
+        try { invoke(layer, "showGaussianBlurViewForFolder", true); throw new AssertionError("lost exception"); }
+        catch (InvocationTargetException e) { ok(e.getCause() instanceof IllegalStateException); }
+        invoke(depth, "setBlur", false, 0.7f, true);
+    }
+    void exerciseUnknownFolder() throws Throwable {
+        ClassLoader unknown = new ClassLoader(InAppCheck.class.getClassLoader()) {
+            @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
+                if (name.equals("com.android.launcher3.OplusDragLayer")) throw new ClassNotFoundException(name);
+                return super.loadClass(name);
+            }
+        };
+        load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM, unknown);
+        var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
+        ok(Boolean.TRUE.equals(invoke(depth, "setBlur", true, 0.8f, true)));
+        ok((float)invoke(depth, "getCurrentBlur", true) == depth.blur);
+        ok(!logs.contains("Launcher: wallpaper depth blur suppressed"));
+        exerciseLauncherIcons();
+    }
     void exerciseUnknownLauncher() throws Throwable {
         ClassLoader unknown = new ClassLoader(InAppCheck.class.getClassLoader()) {
             @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
@@ -187,7 +255,7 @@ public final class InAppCheck {
             }
         };
         load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM, unknown);
-        ok(hooks.size() == 10 && hooks.keySet().stream().noneMatch(m ->
+        ok(hooks.size() == 12 && hooks.keySet().stream().noneMatch(m ->
                 m.getName().equals("hideIcon") || m.getName().equals("setIconVisibleForFIView")));
         var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
         ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.3f, false)));
@@ -195,7 +263,8 @@ public final class InAppCheck {
     void exerciseLauncher() throws Throwable {
         load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM);
         exerciseLauncherIcons();
-        ok(hooks.size() == 13);
+        exerciseFolderMotion();
+        ok(hooks.size() == 15);
         var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
         ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.3f, false)) && depth.blurCalls == 0);
         ok(invoke(depth, "setBlurWithoutAnim", false, 0.5f, true) == null && depth.instantCalls == 0);
@@ -358,6 +427,7 @@ public final class InAppCheck {
     }
     public static void main(String[] args) throws Throwable {
         new InAppCheck().exerciseLauncher();
+        new InAppCheck().exerciseUnknownFolder();
         new InAppCheck().exerciseUnknownLauncher();
         new InAppCheck().exerciseChat(); new InAppCheck().exerciseComposer(); new InAppCheck().exerciseOrdinaryApp();
         System.out.println(checks+" app adapter assertions passed (synthetic layout + callback chains)");
