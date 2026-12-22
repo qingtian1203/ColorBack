@@ -3,14 +3,13 @@ package local.pma120.colorback;
 import android.util.Log;
 import io.github.libxposed.api.XposedInterface.ExceptionMode;
 import io.github.libxposed.api.error.XposedFrameworkError;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 /** ColorOS blurs the launcher's wallpaper surface while an app exits to home
  * (OplusDepthController.setBlur). On a fast return that depth blur collapses
- * into a one-frame flash. Runs in the launcher process, which the user opts in
- * to via the extra "系统桌面" scope. The wallpaper zoom itself is untouched:
- * its scale lives server-side and is already handled by WallpaperZoom. */
+ * into a one-frame flash. Runs in the 系统桌面 scope. Wallpaper zoom stays stock. */
 final class LauncherBlur {
     private static final String DEPTH = "com.android.launcher3.uioverrides.states.OplusDepthController";
 
@@ -89,30 +88,9 @@ final class LauncherBlur {
             Policy p = owner.policy();
             return (p.enabled && p.home) ? 0f : chain.proceed();
         });
-        // The back animation hides the opened app's icon (icon surface and
-        // bubble icons) and restores it at the end; on fast returns that reads
-        // as a flicker. Keep the icon visible; the arrow hint is untouched.
         try {
-            Class<?> icon = Class.forName("com.android.launcher3.anim.iconsurfacemanager.api.IconSurfaceVisibilityCoordinator", false, loader);
-            Class<?> bubble = Class.forName("com.android.launcher3.OplusBubbleTextView", false, loader);
-            Method hideIcon = icon.getDeclaredMethod("hideIcon", int.class,
-                    Class.forName("com.android.launcher3.Launcher", false, loader), boolean.class);
-            Method iconVisible = bubble.getDeclaredMethod("setIconVisibleForFIView", boolean.class);
-            if (hideIcon.getReturnType() != void.class || Modifier.isStatic(hideIcon.getModifiers())
-                    || iconVisible.getReturnType() != void.class || Modifier.isStatic(iconVisible.getModifiers()))
-                throw new NoSuchMethodException("icon visibility");
-            owner.hook(hideIcon).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-                Policy p = owner.policy();
-                if (p.enabled && p.home) return null;
-                return chain.proceed();
-            });
-            owner.hook(iconVisible).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-                Policy p = owner.policy();
-                // Only skip the hide; the restore call keeps running.
-                if (p.enabled && p.home && Boolean.FALSE.equals(chain.getArg(0))) return null;
-                return chain.proceed();
-            });
-            owner.log(Log.INFO, "ColorBack", "Launcher: back icon hide skipped");
+            installBackIcons(owner, loader);
+            owner.log(Log.INFO, "ColorBack", "Launcher: icon guard scoped to predictive back");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | XposedFrameworkError e) {
             owner.warn(e); // Optional: icon flash fix must never disable blur suppression.
         }
@@ -121,5 +99,59 @@ final class LauncherBlur {
             owner.deoptimize(depth.getDeclaredMethod("g", depth, float.class));
         } catch (ReflectiveOperationException | RuntimeException | XposedFrameworkError ignored) { }
         owner.log(Log.INFO, "ColorBack", "Launcher: wallpaper depth blur suppressed");
+    }
+
+    /** Swipe-up needs the original icon hidden while the floating icon lands.
+     * Only the predictive-back controller's synchronous hide is redundant. */
+    private static void installBackIcons(Entry owner, ClassLoader loader) throws ReflectiveOperationException {
+        String base = "com.android.launcher3.";
+        Class<?> transitions = Class.forName(base + "QuickstepTransitionManager", false, loader);
+        Class<?> back = transitions.getDeclaredMethod("getBackAnimationController").getReturnType();
+        // PMA120: LauncherBackAnimationController.v(false) locates the view and
+        // creates a record before hiding it. v(true) restores and frees the record.
+        Method visibility = back.getDeclaredMethod("v", boolean.class);
+        Field view = back.getDeclaredField("L"), record = back.getDeclaredField("R");
+        if (view.getType() != android.view.View.class || record.getType() != int.class
+                || Modifier.isStatic(view.getModifiers()) || Modifier.isStatic(record.getModifiers()))
+            throw new NoSuchFieldException("back icon target");
+        view.setAccessible(true);
+        record.setAccessible(true);
+        Class<?> icon = Class.forName(base + "anim.iconsurfacemanager.api.IconSurfaceVisibilityCoordinator", false, loader);
+        Class<?> bubble = Class.forName(base + "OplusBubbleTextView", false, loader);
+        Method hide = icon.getDeclaredMethod("hideIcon", int.class,
+                Class.forName(base + "Launcher", false, loader), boolean.class);
+        Method visible = bubble.getDeclaredMethod("setIconVisibleForFIView", boolean.class);
+        for (Method m : new Method[]{visibility, hide, visible}) {
+            if (m.getReturnType() != void.class || Modifier.isStatic(m.getModifiers()))
+                throw new NoSuchMethodException("back icon visibility");
+        }
+
+        // Install the scope last: even a partial install must leave stock hides intact.
+        ThreadLocal<Object> hiding = new ThreadLocal<>();
+        owner.hook(hide).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object current = hiding.get();
+            if (current != null && Boolean.TRUE.equals(chain.getArg(2))) {
+                int id = record.getInt(current);
+                if (id != -1 && Integer.valueOf(id).equals(chain.getArg(0))) return null;
+            }
+            return chain.proceed();
+        });
+        owner.hook(visible).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object current = hiding.get();
+            if (current != null && Boolean.FALSE.equals(chain.getArg(0))
+                    && view.get(current) == chain.getThisObject()) return null;
+            return chain.proceed();
+        });
+        owner.hook(visibility).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Policy p = owner.policy();
+            boolean guard = p.enabled && p.home && p.excluded.isEmpty() && Boolean.FALSE.equals(chain.getArg(0));
+            Object previous = hiding.get();
+            hiding.set(guard ? chain.getThisObject() : null);
+            try { return chain.proceed(); }
+            finally {
+                if (previous == null) hiding.remove();
+                else hiding.set(previous);
+            }
+        });
     }
 }

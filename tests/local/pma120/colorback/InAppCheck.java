@@ -37,17 +37,20 @@ public final class InAppCheck {
     }
     final Map<Method,Hooker> hooks = new HashMap<>();
     final List<String> logs = new ArrayList<>();
-    boolean arrowOn = true, enabled = true;
+    boolean arrowOn = true, enabled = true, home = true;
     Set<String> exclusions = Set.of();
     SharedPreferences.OnSharedPreferenceChangeListener changed;
     final SharedPreferences prefs = proxy(SharedPreferences.class,(o,m,a)->switch(m.getName()) {
         case "getString" -> TraceCheck.session();
-        case "getBoolean" -> Policy.HINT.equals(a[0]) ? arrowOn : enabled;
+        case "getBoolean" -> Policy.HINT.equals(a[0]) ? arrowOn : Policy.HOME.equals(a[0]) ? home : enabled;
         case "getStringSet" -> exclusions;
         case "registerOnSharedPreferenceChangeListener" -> { changed=(SharedPreferences.OnSharedPreferenceChangeListener)a[0]; yield null; }
         default -> throw new AssertionError(m);
     });
     void load(String pkg, String process, int flags) {
+        load(pkg, process, flags, InAppCheck.class.getClassLoader());
+    }
+    void load(String pkg, String process, int flags, ClassLoader loader) {
         ApplicationInfo info = new ApplicationInfo(); info.flags=flags;
         XposedInterface fw = proxy(XposedInterface.class,(o,m,a)->switch(m.getName()) {
             case "getRemotePreferences" -> prefs;
@@ -72,7 +75,7 @@ public final class InAppCheck {
             case "isFirstPackage" -> true;
             case "getPackageName" -> pkg;
             case "getApplicationInfo" -> info;
-            case "getClassLoader" -> InAppCheck.class.getClassLoader();
+            case "getClassLoader" -> loader;
             default -> throw new AssertionError(m);
         });
         e.onPackageReady(ready); e.onPackageReady(ready);
@@ -107,9 +110,92 @@ public final class InAppCheck {
         Handler.advance(0);
         return result;
     }
+    void exerciseLauncherIcons() throws Throwable {
+        var controller = new com.android.launcher3.QuickstepTransitionManager().getBackAnimationController();
+        var icon = new com.android.launcher3.anim.iconsurfacemanager.api.IconSurfaceVisibilityCoordinator();
+        var launcher = new com.android.launcher3.Launcher();
+        var bubble = new com.android.launcher3.OplusBubbleTextView();
+        var other = new com.android.launcher3.OplusBubbleTextView();
+
+        // Swipe up creates an icon surface and hides the original without entering back.
+        invoke(icon, "hideIcon", true, 5, launcher, false);
+        invoke(icon, "hideIcon", true, 5, launcher, true);
+        invoke(bubble, "setIconVisibleForFIView", true, false);
+        invoke(bubble, "setIconVisibleForFIView", true, true);
+        ok(icon.hideCalls == 2 && bubble.hideCalls == 1 && bubble.showCalls == 1);
+
+        // The controller may resolve its target *inside* v(false). Don't skip that work.
+        controller.action = visible -> {
+            if (visible) {
+                invoke(bubble, "setIconVisibleForFIView", true, true);
+                controller.R = -1; // the OEM releases its record on cancel/finish
+            } else {
+                controller.L = bubble;
+                controller.R = 5;
+                invoke(icon, "hideIcon", false, 5, launcher, true);
+                invoke(icon, "hideIcon", true, 6, launcher, true);
+                invoke(icon, "hideIcon", true, 5, launcher, false);
+                controller.R = -1; // legacy direct-view path
+                invoke(bubble, "setIconVisibleForFIView", false, false);
+                invoke(other, "setIconVisibleForFIView", true, false);
+                invoke(bubble, "setIconVisibleForFIView", true, true);
+            }
+        };
+        invoke(controller, "v", true, false);
+        ok(icon.hideCalls == 4 && bubble.hideCalls == 1 && other.hideCalls == 1);
+        // Another bottom swipe can begin before the back gesture's restore callback.
+        invoke(bubble, "setIconVisibleForFIView", true, false);
+        invoke(controller, "v", true, true);
+        ok(bubble.hideCalls == 2 && bubble.showCalls == 3 && controller.R == -1);
+
+        // A reentrant restore must suspend, then restore, the outer guard.
+        controller.action = visible -> {
+            if (visible) {
+                invoke(bubble, "setIconVisibleForFIView", true, false);
+            } else {
+                invoke(controller, "v", true, true);
+                invoke(bubble, "setIconVisibleForFIView", false, false);
+            }
+        };
+        invoke(controller, "v", true, false);
+        ok(bubble.hideCalls == 3);
+
+        controller.action = visible -> { throw new IllegalStateException("interrupted"); };
+        try { invoke(controller, "v", true, false); throw new AssertionError("lost exception"); }
+        catch (InvocationTargetException e) { ok(e.getCause() instanceof IllegalStateException); }
+        invoke(bubble, "setIconVisibleForFIView", true, false);
+
+        controller.action = visible -> {
+            controller.R = 5;
+            invoke(icon, "hideIcon", true, 5, launcher, true);
+            invoke(bubble, "setIconVisibleForFIView", true, false);
+        };
+        home = false; changed.onSharedPreferenceChanged(prefs, Policy.HOME);
+        invoke(controller, "v", true, false);
+        home = true; exclusions = Set.of("other.app"); changed.onSharedPreferenceChanged(prefs, Policy.EXCLUDE);
+        invoke(controller, "v", true, false);
+        exclusions = Set.of(); enabled = false; changed.onSharedPreferenceChanged(prefs, Policy.ON);
+        invoke(controller, "v", true, false);
+        enabled = true; changed.onSharedPreferenceChanged(prefs, Policy.ON);
+        ok(icon.hideCalls == 7 && bubble.hideCalls == 7);
+    }
+    void exerciseUnknownLauncher() throws Throwable {
+        ClassLoader unknown = new ClassLoader(InAppCheck.class.getClassLoader()) {
+            @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
+                if (name.equals("com.android.launcher3.QuickstepTransitionManager")) throw new ClassNotFoundException(name);
+                return super.loadClass(name);
+            }
+        };
+        load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM, unknown);
+        ok(hooks.size() == 10 && hooks.keySet().stream().noneMatch(m ->
+                m.getName().equals("hideIcon") || m.getName().equals("setIconVisibleForFIView")));
+        var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
+        ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.3f, false)));
+    }
     void exerciseLauncher() throws Throwable {
         load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM);
-        ok(hooks.size() == 12);
+        exerciseLauncherIcons();
+        ok(hooks.size() == 13);
         var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
         ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.3f, false)) && depth.blurCalls == 0);
         ok(invoke(depth, "setBlurWithoutAnim", false, 0.5f, true) == null && depth.instantCalls == 0);
@@ -117,11 +203,6 @@ public final class InAppCheck {
         invoke(scrim, "setIconBlur", false, 0.4f, true); ok(scrim.iconBlurCalls == 0);
         invoke(depth, "setIconBlurWithoutAnim", false, 0.4f, true); ok(depth.iconInstantCalls == 0);
         ok((float)invoke(depth, "getCurrentBlur", false) == 0f && (float)invoke(depth, "getCurrentIconBlur", false) == 0f);
-        var icon = new com.android.launcher3.anim.iconsurfacemanager.api.IconSurfaceVisibilityCoordinator();
-        var bubble = new com.android.launcher3.OplusBubbleTextView();
-        invoke(icon, "hideIcon", false, 5, new com.android.launcher3.Launcher(), true); ok(icon.hideCalls == 0);
-        invoke(bubble, "setIconVisibleForFIView", false, false); ok(bubble.hideCalls == 0);
-        invoke(bubble, "setIconVisibleForFIView", true, true); ok(bubble.showCalls == 1);
         var tx = new android.view.SurfaceControl.Transaction();
         var sc = new android.view.SurfaceControl();
         var param = new com.oplus.graphics.OplusBlurParam();
@@ -137,8 +218,6 @@ public final class InAppCheck {
         invoke(scrim, "setIconBlur", true, 0.4f, true); ok(scrim.iconBlurCalls == 1);
         invoke(depth, "setIconBlurWithoutAnim", true, 0.4f, true); ok(depth.iconInstantCalls == 1);
         ok((float)invoke(depth, "getCurrentBlur", true) == 0.4f && (float)invoke(depth, "getCurrentIconBlur", true) == 0.3f);
-        invoke(icon, "hideIcon", true, 5, new com.android.launcher3.Launcher(), true); ok(icon.hideCalls == 1);
-        invoke(bubble, "setIconVisibleForFIView", true, false); ok(bubble.hideCalls == 1);
         invoke(null, "setBackgroundBlurRadius", true, tx, sc, 80);
         invoke(null, "setBackgroundBlurRadius", true, tx, sc, 80, param);
         invoke(null, "setBackgroundBlurRadius", true, new android.view.View(), 80, param);
@@ -279,6 +358,7 @@ public final class InAppCheck {
     }
     public static void main(String[] args) throws Throwable {
         new InAppCheck().exerciseLauncher();
+        new InAppCheck().exerciseUnknownLauncher();
         new InAppCheck().exerciseChat(); new InAppCheck().exerciseComposer(); new InAppCheck().exerciseOrdinaryApp();
         System.out.println(checks+" app adapter assertions passed (synthetic layout + callback chains)");
     }

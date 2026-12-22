@@ -38,7 +38,7 @@ public final class Home extends Page {
         super.onCreate(state);
         bridge = (Bridge) getApplication();
         startPage(false);
-        text(column, "COLORBACK  1.6.10    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
+        text(column, "COLORBACK  1.6.11    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
                 12, accent, true, 0);
         text(column, "侧滑跟手", 34, ink, true, 9);
         text(column, "左右边缘都能滑。滑回边缘松手可取消。", 15, muted, false, 6);
@@ -60,7 +60,7 @@ public final class Home extends Page {
         text(options, "左侧内滑，当前页向右移；右侧内滑，当前页向左移。滑回边缘可取消。", 14, muted, false, 3);
         home = option(options, "返回桌面也跟手 · 首滑触发");
         home.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, home.isChecked(), current.arrow)));
-        text(options, "回桌面时保留平移，去掉预览遮罩和模糊闪帧，壁纸缩放保留原厂动画（需另勾选系统桌面作用域）。排除名单非空时保留原厂桌面动画。", 14, muted, false, 3);
+        text(options, "侧滑回桌面时跟手平移，底部上滑时由系统控制图标收起。保留壁纸缩放，桌面防闪需勾选系统桌面作用域。排除名单非空时保留原厂桌面动画。", 14, muted, false, 3);
         arrow = option(options, "方向提示");
         arrow.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, current.home, arrow.isChecked())));
         text(options, "从左边往右滑，箭头朝右 ›；从右边往左滑，箭头朝左 ‹。关闭后恢复系统箭头原方向，并隐藏应用内提示。", 14, muted, false, 3);
