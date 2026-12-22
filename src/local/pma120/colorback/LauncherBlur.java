@@ -84,6 +84,11 @@ final class LauncherBlur {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | XposedFrameworkError e) {
             owner.warn(e); // Optional: icon flash fix must never disable blur suppression.
         }
+        try {
+            installAsyncIcons(owner, loader);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError | XposedFrameworkError e) {
+            owner.warn(e); // Same: independent optional block.
+        }
         // The static bridge that feeds the wallpaper zoom animator's blur frames.
         try {
             owner.deoptimize(depth.getDeclaredMethod("g", depth, float.class));
@@ -143,5 +148,41 @@ final class LauncherBlur {
                 else hiding.set(previous);
             }
         });
+    }
+
+    /** The launcher hides the original icon a second time once the floating
+     * icon surface has loaded, after the back function has returned. Only
+     * transitions flagged to hide the original icon are redundant: swipe-up
+     * and app launch keep their own hides, so their flag stays false. */
+    private static void installAsyncIcons(Entry owner, ClassLoader loader) throws ReflectiveOperationException {
+        Class<?> launcher = Class.forName("com.android.launcher3.Launcher", false, loader);
+        Class<?> drawer = Class.forName("com.android.launcher3.anim.iconsurfacemanager.loader.IconDrawableLoader", false, loader);
+        Class<?> floating = Class.forName("com.android.launcher3.views.OplusFloatingIconView", false, loader);
+        Method hide = drawer.getDeclaredMethod("hideOriginalIcon", launcher, boolean.class);
+        Method flagged = drawer.getDeclaredMethod("isHideOriginal");
+        Method view = floating.getDeclaredMethod("hideOriginalIcon", android.view.View.class);
+        Method viewFlag = floating.getMethod("getHideOriginal");
+        if (hide.getReturnType() != void.class || Modifier.isStatic(hide.getModifiers())
+                || flagged.getReturnType() != boolean.class || Modifier.isStatic(flagged.getModifiers())
+                || view.getReturnType() != void.class || Modifier.isStatic(view.getModifiers())
+                || viewFlag.getReturnType() != boolean.class || Modifier.isStatic(viewFlag.getModifiers()))
+            throw new NoSuchMethodException("async icon hide");
+        Method[] flags = {flagged, viewFlag};
+        Method[] hooks = {hide, view};
+        for (int i = 0; i < hooks.length; i++) {
+            Method method = hooks[i], flag = flags[i];
+            owner.hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                Policy p = owner.policy();
+                if (p.enabled && p.home && p.excluded.isEmpty()) {
+                    try {
+                        if (Boolean.TRUE.equals(flag.invoke(chain.getThisObject()))) return null;
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                        owner.warn(e); // Unknown state: keep the stock hide.
+                    }
+                }
+                return chain.proceed();
+            });
+        }
+        owner.log(Log.INFO, "ColorBack", "Launcher: async close icon hide skipped");
     }
 }

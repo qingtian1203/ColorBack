@@ -41,6 +41,6 @@ assert 'E: uses-permission' not in manifest
 assert 'android:enableOnBackInvokedCallback(0x0101066c)=(type 0x12)0x0' in manifest
 assert 'local.pma120.colorback.XposedService' in manifest
 assert 'android.intent.category.LAUNCHER' in manifest
-assert '1.6.12' in manifest
+assert '1.6.13' in manifest
 assert 'E: receiver' not in manifest
 print('APK verified: three suggested system scopes, optional app scopes; no permissions, tests or Xposed API stubs.')

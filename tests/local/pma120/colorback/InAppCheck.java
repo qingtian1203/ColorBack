@@ -233,6 +233,35 @@ public final class InAppCheck {
         catch (InvocationTargetException e) { ok(e.getCause() instanceof IllegalStateException); }
         invoke(depth, "setBlur", false, 0.7f, true);
     }
+    void exerciseAsyncIcons() throws Throwable {
+        var launcher = new com.android.launcher3.Launcher();
+        var loader = new com.android.launcher3.anim.iconsurfacemanager.loader.IconDrawableLoader();
+        var fiv = new com.android.launcher3.views.OplusFloatingIconView();
+        // Close and predictive returns are flagged to hide the original icon.
+        loader.hideOriginal = true; fiv.hideOriginal = true;
+        invoke(loader, "hideOriginalIcon", false, launcher, false);
+        invoke(loader, "hideOriginalIcon", false, launcher, true);
+        invoke(fiv, "hideOriginalIcon", false, new View());
+        ok(loader.hideCalls == 0 && fiv.hideCalls == 0);
+        // Swipe-up and app launch keep their own hides: the flag stays false.
+        loader.hideOriginal = false; fiv.hideOriginal = false;
+        invoke(loader, "hideOriginalIcon", true, launcher, false);
+        invoke(fiv, "hideOriginalIcon", true, new View());
+        ok(loader.hideCalls == 1 && fiv.hideCalls == 1);
+        // Disabled switches fall back to stock hides even when flagged.
+        loader.hideOriginal = true; fiv.hideOriginal = true;
+        home = false; changed.onSharedPreferenceChanged(prefs, Policy.HOME);
+        invoke(loader, "hideOriginalIcon", true, launcher, false);
+        invoke(fiv, "hideOriginalIcon", true, new View());
+        home = true; exclusions = Set.of("other.app"); changed.onSharedPreferenceChanged(prefs, Policy.EXCLUDE);
+        invoke(loader, "hideOriginalIcon", true, launcher, false);
+        invoke(fiv, "hideOriginalIcon", true, new View());
+        exclusions = Set.of(); enabled = false; changed.onSharedPreferenceChanged(prefs, Policy.ON);
+        invoke(loader, "hideOriginalIcon", true, launcher, false);
+        invoke(fiv, "hideOriginalIcon", true, new View());
+        enabled = true; changed.onSharedPreferenceChanged(prefs, Policy.ON);
+        ok(loader.hideCalls == 4 && fiv.hideCalls == 4);
+    }
     void exerciseUnknownFolder() throws Throwable {
         ClassLoader unknown = new ClassLoader(InAppCheck.class.getClassLoader()) {
             @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
@@ -255,7 +284,7 @@ public final class InAppCheck {
             }
         };
         load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM, unknown);
-        ok(hooks.size() == 12 && hooks.keySet().stream().noneMatch(m ->
+        ok(hooks.size() == 14 && hooks.keySet().stream().noneMatch(m ->
                 m.getName().equals("hideIcon") || m.getName().equals("setIconVisibleForFIView")));
         var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
         ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.3f, false)));
@@ -264,7 +293,8 @@ public final class InAppCheck {
         load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM);
         exerciseLauncherIcons();
         exerciseFolderMotion();
-        ok(hooks.size() == 15);
+        exerciseAsyncIcons();
+        ok(hooks.size() == 17);
         var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
         ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.3f, false)) && depth.blurCalls == 0);
         ok(invoke(depth, "setBlurWithoutAnim", false, 0.5f, true) == null && depth.instantCalls == 0);

@@ -9,7 +9,7 @@ cp="$DEPS/api.jar:$SDK_JAR"
 javac --release 17 -cp "$cp" -d "$out" src/local/pma120/colorback/{Policy,Entry,Direction,HomeRoute,InApp,Reveal,Trace,ArrowHint,SystemArrow,LauncherBlur,FolderMotion,HomeDim}.java \
     tests/android/*/*.java tests/android/content/pm/*.java tests/com/android/server/wm/*.java tests/com/android/wm/shell/back/*.java \
     tests/com/android/launcher3/*.java \
-    tests/com/android/launcher3/anim/iconsurfacemanager/api/*.java \
+    tests/com/android/launcher3/anim/iconsurfacemanager/{api,loader}/*.java \
     tests/com/android/launcher3/uioverrides/states/*.java \
     tests/com/android/launcher3/views/*.java \
     tests/com/oplus/graphics/*.java \
