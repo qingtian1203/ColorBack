@@ -1,0 +1,1 @@
+This APK includes unmodified io.github.libxposed:service and io.github.libxposed:interface 102.0.0 libraries from the libxposed project, https://github.com/libxposed/service, licensed under Apache License 2.0. See Apache-2.0.txt. The framework API itself is compile-only.

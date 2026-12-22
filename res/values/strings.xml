@@ -1,0 +1,10 @@
+<resources>
+    <string name="title">侧滑跟手</string>
+    <string name="description">PMA120 · Android 17。基础作用域为系统框架和系统界面。应用内跟手为实验功能，另勾选微信等需要的应用，不要全选。</string>
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#15987A</item>
+    </style>
+</resources>

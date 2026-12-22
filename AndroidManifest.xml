@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="local.pma120.colorback" android:versionCode="6" android:versionName="1.5.0">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application android:name=".Bridge" android:allowBackup="false"
+        android:icon="@drawable/ic_back" android:label="@string/title"
+        android:description="@string/description" android:theme="@style/AppTheme">
+        <provider android:name="io.github.libxposed.service.XposedProvider"
+            android:authorities="local.pma120.colorback.XposedService" android:exported="true" />
+        <activity android:name=".Home" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
+        <!-- Exercise a real, deliberately opted-out Activity instead of drawing a demo. -->
+        <activity android:name=".Probe" android:exported="false"
+            android:enableOnBackInvokedCallback="false" />
+    </application>
+</manifest>
