@@ -50,6 +50,7 @@ public final class Entry extends XposedModule {
                 return;
             }
             watchPolicy();
+            SystemArrow.install(this, param.getClassLoader());
             Direction direction = new Direction(this, param.getClassLoader());
             direction.install();
             log(Log.INFO, TAG, "SystemUI: directional page transitions registered");

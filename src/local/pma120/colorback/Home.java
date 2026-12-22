@@ -38,7 +38,7 @@ public final class Home extends Page {
         super.onCreate(state);
         bridge = (Bridge) getApplication();
         startPage(false);
-        text(column, "COLORBACK  1.6    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
+        text(column, "COLORBACK  1.6.2    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
                 12, accent, true, 0);
         text(column, "侧滑跟手", 34, ink, true, 9);
         text(column, "左右边缘都能滑。滑回边缘松手可取消。", 15, muted, false, 6);
@@ -63,7 +63,7 @@ public final class Home extends Page {
         text(options, "系统判定回桌面时从第一次侧滑就预览，不替你确认退出。排除名单非空时保留原厂桌面动画。", 14, muted, false, 3);
         arrow = option(options, "方向提示");
         arrow.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, current.home, arrow.isChecked())));
-        text(options, "应用内返回时，在滑入一侧显示返回箭头，随手势方向倾斜，取消时回弹消失。只在模块接管的应用内手势出现。", 14, muted, false, 3);
+        text(options, "从左边往右滑，箭头朝右 ›；从右边往左滑，箭头朝左 ‹。关闭后恢复系统箭头原方向，并隐藏应用内提示。", 14, muted, false, 3);
         exclusions = button(options, "排除应用", false, v -> choose());
         controls(false);
         button(column, "测试左右侧滑与逐层返回", true, v -> startActivity(new Intent(this, Probe.class)));

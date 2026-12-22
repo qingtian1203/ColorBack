@@ -25,7 +25,7 @@ public final class GestureCheck {
     private static final Map<String,Executable> originals = new HashMap<>();
     private static int checks, frames;
     private static boolean active = true;
-    private static boolean homeOn = true;
+    private static boolean homeOn = true, arrowOn = true;
     private static Set<String> exclude = Set.of();
     private static SharedPreferences.OnSharedPreferenceChangeListener update;
     private static void expect(boolean b) { if(!b) throw new AssertionError("check " + (checks+1)); checks++; }
@@ -55,7 +55,7 @@ public final class GestureCheck {
         frames++;
     }
     interface Original { void invoke() throws Throwable; }
-    static void intercept(BackAnimationController c, String name, Original original, Object... args) throws Throwable {
+    static void intercept(Object c, String name, Original original, Object... args) throws Throwable {
         int[] hits = {0};
         Chain chain = proxy(Chain.class,(o,m,a)->switch(m.getName()) {
             case "getArg" -> args[(int)a[0]];
@@ -77,10 +77,49 @@ public final class GestureCheck {
     static void end(BackAnimationController c, boolean commit) throws Throwable {
         intercept(c,"finishBackNavigation",()->c.finishBackNavigation(commit),commit);
     }
+    static void arrows(SharedPreferences prefs) throws Throwable {
+        var panel = new com.android.systemui.navigationbar.gestural.BackPanel();
+        var motion = new android.view.MotionEvent();
+        for (int mode : new int[]{0,1,2,0}) {
+            active = mode != 1; arrowOn = mode != 2;
+            update.onSharedPreferenceChanged(prefs, Policy.HINT);
+            for (boolean rtl : new boolean[]{false,true}) for (int side : new int[]{0,1,0,2}) {
+                boolean inward = side == 0;
+                if (side != 2) {
+                    panel.isLeftPanel = inward; panel.arrowsPointLeft = rtl;
+                    for (int frame = 0; frame < 3; frame++) {
+                        intercept(panel,"onDraw",()->panel.onDraw(null),(Object)null);
+                        expect(panel.pointsRight == (mode == 0 ? inward : rtl));
+                        expect(panel.isLeftPanel == inward && panel.arrowsPointLeft == rtl);
+                    }
+                }
+                var calc = new com.oplus.systemui.navigationbar.gesture.sidegesture.view.animcalculator.BaseBezierCalculator(side);
+                Object[] args = {motion, rtl ? 1 : 0, 3};
+                int[] calls = {0};
+                Chain chain = proxy(Chain.class,(o,m,a)->switch(m.getName()) {
+                    case "getThisObject" -> calc;
+                    case "getArg" -> args[(int)a[0]];
+                    case "proceed" -> {
+                        calls[0]++;
+                        yield ((Method)originals.get("onDownEvent")).invoke(calc,a==null ? args : (Object[])a[0]);
+                    }
+                    default -> throw new AssertionError(m);
+                });
+                hooks.get("onDownEvent").intercept(chain);
+                expect(calls[0]==1 && calc.event==motion && calc.rotation==3 && calc.position==side);
+                expect(calc.layoutDirection==(mode==0 && side<2 ? 1-side : (int)args[1]));
+            }
+        }
+        panel.isLeftPanel = true; panel.arrowsPointLeft = false;
+        try {
+            intercept(panel,"onDraw",()->{ throw new IllegalStateException("draw"); },(Object)null);
+            throw new AssertionError();
+        } catch (IllegalStateException e) { expect("draw".equals(e.getMessage()) && !panel.arrowsPointLeft); }
+    }
     public static void main(String[] args) throws Throwable {
         SharedPreferences prefs=proxy(SharedPreferences.class,(o,m,a)->switch(m.getName()) {
             case "getString" -> TraceCheck.session();
-            case "getBoolean" -> Policy.HOME.equals(a[0]) ? homeOn : active;
+            case "getBoolean" -> Policy.HOME.equals(a[0]) ? homeOn : Policy.HINT.equals(a[0]) ? arrowOn : active;
             case "getStringSet" -> exclude;
             case "registerOnSharedPreferenceChangeListener" -> { update=(SharedPreferences.OnSharedPreferenceChangeListener)a[0]; yield null; }
             default -> throw new AssertionError(m);
@@ -116,9 +155,10 @@ public final class GestureCheck {
                 default -> throw new AssertionError(m);
             }));
             module.onPackageReady(pkg);
-            expect(hooks.size() == (Policy.UI.equals(name)?8:0));
+            expect(hooks.size() == (Policy.UI.equals(name)?10:0));
         }
         module.onPackageReady(pkg);
+        arrows(prefs);
         CrossBackAnimationExt ext = new CrossBackAnimationExt(), other = new CrossBackAnimationExt();
         for (int width : new int[]{720,1440,3168}) for (boolean right : new boolean[]{true,false,true}) {
             call(ext,START,new BackMotionEvent(right));

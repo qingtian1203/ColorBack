@@ -112,8 +112,10 @@ final class ArrowHint {
             paint.setStrokeWidth(Math.max(3f, s * .12f));
             paint.setAlpha(Math.round(255 * Math.min(1f, progress / .15f)));
             path.reset();
-            if (right) { path.moveTo(w * .30f, h * .22f); path.lineTo(w * .68f, h * .5f); path.lineTo(w * .30f, h * .78f); }
-            else { path.moveTo(w * .70f, h * .22f); path.lineTo(w * .32f, h * .5f); path.lineTo(w * .70f, h * .78f); }
+            float tip = w * (right ? .32f : .68f), tail = w * (right ? .70f : .30f);
+            path.moveTo(tail, h * .22f);
+            path.lineTo(tip, h * .5f);
+            path.lineTo(tail, h * .78f);
             canvas.drawPath(path, paint);
         }
     }
