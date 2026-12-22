@@ -2,6 +2,7 @@
 import struct
 import subprocess
 import sys
+from pathlib import Path
 from zipfile import ZipFile
 
 apk = sys.argv[1]
@@ -36,7 +37,9 @@ assert 'Lio/github/libxposed/service/XposedProvider;' in classes
 assert 'Llocal/pma120/colorback/Check;' not in classes
 for name in ['Entry', 'Bridge', 'Home', 'Page', 'Policy', 'Probe', 'Direction', 'HomeRoute', 'InApp', 'InApp$ChatRelay', 'Reveal', 'Trace']:
     assert f'Llocal/pma120/colorback/{name};' in classes
-manifest = subprocess.check_output(['aapt', 'dump', 'xmltree', apk, 'AndroidManifest.xml'], text=True)
+apk_dir = Path(apk).resolve().parent
+manifest = subprocess.check_output(['aapt', 'dump', 'xmltree', Path(apk).name, 'AndroidManifest.xml'],
+                                   text=True, cwd=apk_dir)
 assert 'E: uses-permission' not in manifest
 assert 'android:enableOnBackInvokedCallback(0x0101066c)=(type 0x12)0x0' in manifest
 assert 'local.pma120.colorback.XposedService' in manifest
