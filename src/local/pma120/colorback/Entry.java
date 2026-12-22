@@ -38,6 +38,14 @@ public final class Entry extends XposedModule {
         installed = true;
         try {
             if (!Policy.UI.equals(process)) {
+                if (Policy.LAUNCHER.equals(process)) {
+                    // Optional manual scope. The launcher's own depth blur is the
+                    // return-to-home flash; the wallpaper zoom stays stock.
+                    watchPolicy();
+                    LauncherBlur.install(this, param.getClassLoader());
+                    log(Log.INFO, TAG, "Launcher blur hook registered");
+                    return;
+                }
                 ApplicationInfo info = param.getApplicationInfo();
                 if (info == null || (info.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
                         || info.uid % 100000 < 10000 || process.equals("local.pma120.colorback")
@@ -116,6 +124,8 @@ public final class Entry extends XposedModule {
             log(Log.INFO, TAG, "PMA120: system configuration hook registered");
             extendPageTypes(reader, feature);
             firstSwipe(param.getClassLoader(), reader, feature);
+            HomeDim.install(this, param.getClassLoader());
+            log(Log.INFO, TAG, "Launcher dim blur hook registered");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | XposedFrameworkError e) {
             warn(e);
         }

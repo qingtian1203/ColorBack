@@ -8,6 +8,7 @@ import android.window.BackTouchTracker;
 import android.os.Handler;
 import com.android.wm.shell.back.BackAnimationController;
 import com.android.wm.shell.back.CrossBackAnimationExt;
+import com.android.wm.shell.back.CrossTaskBackAnimation;
 import com.android.wm.shell.back.BackAnimationRunner;
 import com.android.wm.shell.back.ShellBackAnimation;
 import com.android.wm.shell.back.ShellBackAnimationRegistry;
@@ -76,6 +77,30 @@ public final class GestureCheck {
     }
     static void end(BackAnimationController c, boolean commit) throws Throwable {
         intercept(c,"finishBackNavigation",()->c.finishBackNavigation(commit),commit);
+    }
+    static void layers(BackAnimationRunner runner, boolean clean) throws Throwable {
+        var task = new CrossTaskBackAnimation(runner);
+        intercept(task,"startBackAnimation",task::startBackAnimation);
+        expect(task.mScrimLayer.visible == !clean && task.mBackground.mBackgroundSurface.visible == !clean);
+        expect(task.mTransaction.visibilityChanges == (clean ? 2 : 0));
+        expect(task.mTransaction.blurChanges == (clean ? 2 : 0));
+        for (var leash : new SurfaceControl[]{task.mEnteringTarget.leash,task.mClosingTarget.leash}) {
+            expect(leash.visible && leash.writes==0 && leash.blur==(clean ? 0 : 48));
+        }
+    }
+    static void incompleteLayers(BackAnimationRunner runner) throws Throwable {
+        var task = new CrossTaskBackAnimation(runner);
+        task.mEnteringTarget.leash.valid=false;
+        intercept(task,"startBackAnimation",task::startBackAnimation);
+        expect(task.mScrimLayer.visible && task.mTransaction.blurChanges==0);
+        task.mEnteringTarget=null;
+        intercept(task,"startBackAnimation",task::startBackAnimation);
+        expect(task.mTransaction.visibilityChanges==0 && task.mTransaction.blurChanges==0);
+        var invalid = new CrossTaskBackAnimation(runner);
+        intercept(invalid,"startBackAnimation",()->{
+            invalid.startBackAnimation(); invalid.mScrimLayer.valid=false; invalid.mBackground.mBackgroundSurface=null;
+        });
+        expect(invalid.mTransaction.visibilityChanges==0 && invalid.mTransaction.blurChanges==2);
     }
     static void arrows(SharedPreferences prefs) throws Throwable {
         var panel = new com.android.systemui.navigationbar.gestural.BackPanel();
@@ -155,7 +180,7 @@ public final class GestureCheck {
                 default -> throw new AssertionError(m);
             }));
             module.onPackageReady(pkg);
-            expect(hooks.size() == (Policy.UI.equals(name)?10:0));
+            expect(hooks.size() == (Policy.UI.equals(name)?11:0));
         }
         module.onPackageReady(pkg);
         arrows(prefs);
@@ -185,32 +210,35 @@ public final class GestureCheck {
         ShellBackAnimationRegistry registry = new ShellBackAnimationRegistry(null, crossTask, null, null, null);
         BackAnimationController c = new BackAnimationController(registry);
         var slots = registry.mAnimationDefinition;
-        start(c,1,true,null); expect(slots.get(1)==null); end(c,false); // nonempty exclusions
+        start(c,1,true,null); expect(slots.get(1)==null); layers(runner,false); end(c,false); // nonempty exclusions
         exclude=Set.of(); update.onSharedPreferenceChanged(prefs,Policy.EXCLUDE);
         start(c,1,true,runner); expect(slots.get(1)==runner);
+        layers(runner,true); layers(new BackAnimationRunner(){},false); incompleteLayers(runner);
         call(ext,START,new BackMotionEvent(true)); frame(ext,false,true,440,-23); Handler.advance(0);
         expect(c.getContext().events.stream().anyMatch(i->i.code==Trace.HOME));
         expect(c.getContext().events.stream().anyMatch(i->i.code==Trace.FRAME));
-        end(c,false); expect(slots.get(1)==null);
-        start(c,1,true,runner); end(c,true); expect(slots.get(1)==null && slots.get(3)==runner);
+        end(c,false); expect(slots.get(1)==null); layers(runner,false);
+        start(c,1,true,runner); layers(runner,true); end(c,true); expect(slots.get(1)==null && slots.get(3)==runner);
         for (int type : new int[]{-1,0,2,3,4,5,100}) {
-            start(c,type,true,runner); expect(slots.get(1)==null); end(c,false);
+            start(c,type,true,runner); expect(slots.get(1)==null); layers(runner,false); end(c,false);
         }
-        start(c,1,false,runner); expect(slots.get(1)==null); end(c,true);
+        start(c,1,false,runner); expect(slots.get(1)==null); layers(runner,false); end(c,true);
         BackAnimationRunner launcher = new BackAnimationRunner() {};
         registry.registerAnimation(1, launcher);
         Object transition = new Object(); c.mRemoteTransitionDefinition.set(1,transition);
         start(c,2,true,launcher); expect(slots.get(1)==launcher && c.mRemoteTransitionDefinition.get(1)==transition); end(c,true);
         start(c,1,true,launcher); expect(slots.get(1)==runner && c.mRemoteTransitionDefinition.get(1)==null);
+        layers(runner,true); layers(launcher,false);
         homeOn = false; update.onSharedPreferenceChanged(prefs, Policy.HOME);
         expect(slots.get(1)==runner); end(c,false);
         expect(slots.get(1)==launcher && c.mRemoteTransitionDefinition.get(1)==transition);
-        start(c,1,true,launcher); expect(slots.get(1)==launcher); end(c,true);
+        start(c,1,true,launcher); expect(slots.get(1)==launcher); layers(runner,false); end(c,true);
         homeOn = true; update.onSharedPreferenceChanged(prefs, Policy.HOME);
         start(c,1,true,launcher); expect(slots.get(1)==runner); end(c,true);
         expect(slots.get(1)==launcher && c.mRemoteTransitionDefinition.get(1)==transition);
         BackAnimationRunner newer = new BackAnimationRunner() {}; Object otherRemote=new Object();
-        start(c,1,true,launcher); registry.registerAnimation(1,newer); c.mRemoteTransitionDefinition.set(1,otherRemote); end(c,true);
+        start(c,1,true,launcher); registry.registerAnimation(1,newer); c.mRemoteTransitionDefinition.set(1,otherRemote);
+        layers(runner,false); end(c,true);
         expect(slots.get(1)==newer && c.mRemoteTransitionDefinition.get(1)==otherRemote);
         start(c,1,true,newer); registry.unregisterAnimation(1); end(c,false);
         expect(slots.get(1)==null && c.mRemoteTransitionDefinition.get(1)==null);

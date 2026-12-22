@@ -12,6 +12,7 @@ import java.util.Set;
 final class Policy {
     static final String GROUP = "colorback_v1", ON = "enabled", EXCLUDE = "excluded";
     static final String UI = "com.android.systemui", HOME = "return_home", HINT = "hint_arrow";
+    static final String LAUNCHER = "com.android.launcher";
     static final String SWITCH = "isSettingEnableForPredictiveAnimation";
     static final String CONFIG = "app_config";
     static final Policy OFF = new Policy(false, Collections.emptySet());

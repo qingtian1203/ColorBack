@@ -22,14 +22,27 @@ public final class InAppCheck {
     static <T> T proxy(Class<T> type, InvocationHandler fn) {
         return type.cast(Proxy.newProxyInstance(InAppCheck.class.getClassLoader(),new Class[]{type},fn));
     }
+    static boolean matches(Method m, Object... args) {
+        if (m.getParameterCount() != args.length) return false;
+        Class<?>[] types = m.getParameterTypes();
+        for (int i = 0; i < types.length; i++) {
+            Class<?> t = types[i];
+            if (args[i] == null) { if (t.isPrimitive()) return false; continue; }
+            Class<?> boxed = t == int.class ? Integer.class : t == float.class ? Float.class
+                    : t == long.class ? Long.class : t == boolean.class ? Boolean.class
+                    : t == double.class ? Double.class : t;
+            if (!boxed.isInstance(args[i])) return false;
+        }
+        return true;
+    }
     final Map<Method,Hooker> hooks = new HashMap<>();
     final List<String> logs = new ArrayList<>();
-    boolean arrowOn = true;
+    boolean arrowOn = true, enabled = true;
     Set<String> exclusions = Set.of();
     SharedPreferences.OnSharedPreferenceChangeListener changed;
     final SharedPreferences prefs = proxy(SharedPreferences.class,(o,m,a)->switch(m.getName()) {
         case "getString" -> TraceCheck.session();
-        case "getBoolean" -> Policy.HINT.equals(a[0]) ? arrowOn : true;
+        case "getBoolean" -> Policy.HINT.equals(a[0]) ? arrowOn : enabled;
         case "getStringSet" -> exclusions;
         case "registerOnSharedPreferenceChangeListener" -> { changed=(SharedPreferences.OnSharedPreferenceChangeListener)a[0]; yield null; }
         default -> throw new AssertionError(m);
@@ -76,6 +89,63 @@ public final class InAppCheck {
         hooks.get(target).intercept(chain);
         ok(count[0] == 1);
         Handler.advance(0);
+    }
+    Object invoke(Object receiver, String name, boolean expectCall, Object... args) throws Throwable {
+        Method target = hooks.keySet().stream()
+                .filter(m -> m.getName().equals(name) && matches(m, args))
+                .filter(m -> Modifier.isStatic(m.getModifiers()) || m.getDeclaringClass().isInstance(receiver))
+                .findFirst().orElseThrow();
+        int[] count = {0};
+        Chain chain = proxy(Chain.class,(o,m,a)->switch(m.getName()) {
+            case "getArg" -> args[(Integer)a[0]];
+            case "getThisObject" -> receiver;
+            case "proceed" -> { count[0]++; yield target.invoke(Modifier.isStatic(target.getModifiers()) ? null : receiver, args); }
+            default -> throw new AssertionError(m);
+        });
+        Object result = hooks.get(target).intercept(chain);
+        ok(count[0] == (expectCall ? 1 : 0));
+        Handler.advance(0);
+        return result;
+    }
+    void exerciseLauncher() throws Throwable {
+        load(Policy.LAUNCHER, Policy.LAUNCHER, ApplicationInfo.FLAG_SYSTEM);
+        ok(hooks.size() == 12);
+        var depth = new com.android.launcher3.uioverrides.states.OplusDepthController();
+        ok(Boolean.FALSE.equals(invoke(depth, "setBlur", false, 0.3f, false)) && depth.blurCalls == 0);
+        ok(invoke(depth, "setBlurWithoutAnim", false, 0.5f, true) == null && depth.instantCalls == 0);
+        var scrim = new com.android.launcher3.views.WorkSpaceScrimView();
+        invoke(scrim, "setIconBlur", false, 0.4f, true); ok(scrim.iconBlurCalls == 0);
+        invoke(depth, "setIconBlurWithoutAnim", false, 0.4f, true); ok(depth.iconInstantCalls == 0);
+        ok((float)invoke(depth, "getCurrentBlur", false) == 0f && (float)invoke(depth, "getCurrentIconBlur", false) == 0f);
+        var icon = new com.android.launcher3.anim.iconsurfacemanager.api.IconSurfaceVisibilityCoordinator();
+        var bubble = new com.android.launcher3.OplusBubbleTextView();
+        invoke(icon, "hideIcon", false, 5, new com.android.launcher3.Launcher(), true); ok(icon.hideCalls == 0);
+        invoke(bubble, "setIconVisibleForFIView", false, false); ok(bubble.hideCalls == 0);
+        invoke(bubble, "setIconVisibleForFIView", true, true); ok(bubble.showCalls == 1);
+        var tx = new android.view.SurfaceControl.Transaction();
+        var sc = new android.view.SurfaceControl();
+        var param = new com.oplus.graphics.OplusBlurParam();
+        com.oplus.graphics.OplusBlurManager.calls = com.oplus.graphics.OplusBlurManager.viewCalls = 0;
+        invoke(null, "setBackgroundBlurRadius", false, tx, sc, 80);
+        invoke(null, "setBackgroundBlurRadius", false, tx, sc, 80, param);
+        invoke(null, "setBackgroundBlurRadius", false, new android.view.View(), 80, param);
+        ok(com.oplus.graphics.OplusBlurManager.calls == 0 && com.oplus.graphics.OplusBlurManager.viewCalls == 0);
+        ok(invoke(tx, "setBackgroundBlurRadius", false, sc, 80) == tx && tx.blurChanges == 0 && sc.blur == 48);
+        enabled = false; changed.onSharedPreferenceChanged(prefs, Policy.ON); Handler.advance(1);
+        ok(Boolean.TRUE.equals(invoke(depth, "setBlur", true, 0.3f, false)) && depth.blurCalls == 1);
+        invoke(depth, "setBlurWithoutAnim", true, 0.5f, true); ok(depth.instantCalls == 1);
+        invoke(scrim, "setIconBlur", true, 0.4f, true); ok(scrim.iconBlurCalls == 1);
+        invoke(depth, "setIconBlurWithoutAnim", true, 0.4f, true); ok(depth.iconInstantCalls == 1);
+        ok((float)invoke(depth, "getCurrentBlur", true) == 0.4f && (float)invoke(depth, "getCurrentIconBlur", true) == 0.3f);
+        invoke(icon, "hideIcon", true, 5, new com.android.launcher3.Launcher(), true); ok(icon.hideCalls == 1);
+        invoke(bubble, "setIconVisibleForFIView", true, false); ok(bubble.hideCalls == 1);
+        invoke(null, "setBackgroundBlurRadius", true, tx, sc, 80);
+        invoke(null, "setBackgroundBlurRadius", true, tx, sc, 80, param);
+        invoke(null, "setBackgroundBlurRadius", true, new android.view.View(), 80, param);
+        ok(com.oplus.graphics.OplusBlurManager.calls == 2 && com.oplus.graphics.OplusBlurManager.viewCalls == 1);
+        ok(invoke(tx, "setBackgroundBlurRadius", true, sc, 80) == tx && tx.blurChanges == 1 && sc.blur == 80);
+        enabled = true; changed.onSharedPreferenceChanged(prefs, Policy.ON); Handler.advance(1);
+        ok(logs.contains("Launcher: wallpaper depth blur suppressed"));
     }
     void begin(OnBackInvokedCallbackWrapper w, int side) throws Throwable {
         emit(w,"onBackStarted",new BackMotionEvent(side,0,side==0?0:1000));
@@ -208,6 +278,7 @@ public final class InAppCheck {
         ok(logs.stream().noneMatch(s->s.startsWith("Skipped")));
     }
     public static void main(String[] args) throws Throwable {
+        new InAppCheck().exerciseLauncher();
         new InAppCheck().exerciseChat(); new InAppCheck().exerciseComposer(); new InAppCheck().exerciseOrdinaryApp();
         System.out.println(checks+" app adapter assertions passed (synthetic layout + callback chains)");
     }

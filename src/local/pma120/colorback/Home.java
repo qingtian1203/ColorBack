@@ -38,7 +38,7 @@ public final class Home extends Page {
         super.onCreate(state);
         bridge = (Bridge) getApplication();
         startPage(false);
-        text(column, "COLORBACK  1.6.2    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
+        text(column, "COLORBACK  1.6.9    /    " + Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE,
                 12, accent, true, 0);
         text(column, "侧滑跟手", 34, ink, true, 9);
         text(column, "左右边缘都能滑。滑回边缘松手可取消。", 15, muted, false, 6);
@@ -60,14 +60,14 @@ public final class Home extends Page {
         text(options, "左侧内滑，当前页向右移；右侧内滑，当前页向左移。滑回边缘可取消。", 14, muted, false, 3);
         home = option(options, "返回桌面也跟手 · 首滑触发");
         home.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, home.isChecked(), current.arrow)));
-        text(options, "系统判定回桌面时从第一次侧滑就预览，不替你确认退出。排除名单非空时保留原厂桌面动画。", 14, muted, false, 3);
+        text(options, "回桌面时保留平移，去掉预览遮罩和模糊闪帧，壁纸缩放保留原厂动画（需另勾选系统桌面作用域）。排除名单非空时保留原厂桌面动画。", 14, muted, false, 3);
         arrow = option(options, "方向提示");
         arrow.setOnClickListener(v -> save(new Policy(current.enabled, current.excluded, current.home, arrow.isChecked())));
         text(options, "从左边往右滑，箭头朝右 ›；从右边往左滑，箭头朝左 ‹。关闭后恢复系统箭头原方向，并隐藏应用内提示。", 14, muted, false, 3);
         exclusions = button(options, "排除应用", false, v -> choose());
         controls(false);
         button(column, "测试左右侧滑与逐层返回", true, v -> startActivity(new Intent(this, Probe.class)));
-        text(column, "基础作用域为系统框架和系统界面。额外勾选会让模块在该应用进程内运行，不建议全选。异常时取消勾选并重开应用。升级后请重启手机。", 13, muted, false, 20);
+        text(column, "基础作用域为系统框架和系统界面。返回桌面瞬间有壁纸模糊时，另勾选「系统桌面」；应用侧滑会跳过上一页的，单独勾选该应用。不要全选，升级或调整作用域后请重启手机。", 13, muted, false, 20);
     }
 
     private Switch option(LinearLayout box, String label) {

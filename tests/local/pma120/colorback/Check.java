@@ -16,7 +16,7 @@ public final class Check {
     private static final String KEY = "isSettingEnableForPredictiveAnimation";
     private static final String CFG = "app_config";
     private static final OplusGlobalPredictiveBackAppReader rom = OplusGlobalPredictiveBackAppReader.getInstance();
-    private static Hooker hooker, typeHook, timingHook, probeHook;
+    private static Hooker hooker, typeHook, timingHook, probeHook, dimHook;
     private static boolean home = true;
     private static SharedPreferences.OnSharedPreferenceChangeListener listener;
     private static int checks, calls;
@@ -114,6 +114,48 @@ public final class Check {
         exclude=Set.of(); listener.onSharedPreferenceChanged(prefs, Policy.EXCLUDE); expect(delay(b,1,name,1)==0);
     }
 
+    private static void callDim(com.android.server.wm.Dimmer dimmer, com.android.server.wm.WindowState win,
+            float alpha, int blur, long color) throws Throwable {
+        Object[] args = {win, alpha, blur, color};
+        int[] count = {0};
+        Chain chain = proxy(Chain.class,(o,m,a)->switch(m.getName()) {
+            case "getArg" -> args[(int)a[0]];
+            case "getThisObject" -> dimmer;
+            case "proceed" -> {
+                count[0]++;
+                Object[] given = a == null ? args : (Object[])a[0];
+                dimmer.adjustAppearance((com.android.server.wm.WindowState)given[0], (float)given[1],
+                        (int)given[2], (long)given[3]);
+                yield null;
+            }
+            default -> throw new AssertionError(m);
+        });
+        try { expect(dimHook.intercept(chain) == null); }
+        finally { expect(count[0] == 1); }
+    }
+
+    private static void dimChecks(SharedPreferences prefs) throws Throwable {
+        var dimmer = new com.android.server.wm.Dimmer();
+        var win = new com.android.server.wm.WindowState();
+        win.owningPackage = Policy.LAUNCHER;
+        callDim(dimmer, win, 0.4f, 300, 123L);
+        expect(dimmer.lastBlur == 0 && dimmer.calls == 1);
+        win.owningPackage = "example.reader";
+        callDim(dimmer, win, 0.4f, 300, 123L);
+        expect(dimmer.lastBlur == 300 && dimmer.calls == 2);
+        win.owningPackage = Policy.LAUNCHER;
+        home = false; listener.onSharedPreferenceChanged(prefs, Policy.HOME);
+        callDim(dimmer, win, 0.4f, 300, 123L);
+        expect(dimmer.lastBlur == 300 && dimmer.calls == 3);
+        home = true; listener.onSharedPreferenceChanged(prefs, Policy.HOME);
+        enabled = false; listener.onSharedPreferenceChanged(prefs, Policy.ON);
+        callDim(dimmer, win, 0.4f, 300, 123L);
+        expect(dimmer.lastBlur == 300 && dimmer.calls == 4);
+        enabled = true; listener.onSharedPreferenceChanged(prefs, Policy.ON);
+        callDim(dimmer, win, 0.4f, 0, 123L);
+        expect(dimmer.lastBlur == 0 && dimmer.calls == 5);
+    }
+
     public static void main(String[] args) throws Throwable {
         SharedPreferences prefs = proxy(SharedPreferences.class, (obj,m,a) -> switch (m.getName()) {
             case "getBoolean" -> Policy.HOME.equals(a[0]) ? home : enabled;
@@ -133,6 +175,7 @@ public final class Check {
                     case "isBackAnimTypeUnsupported" -> typeHook = (Hooker)a[0];
                     case "checkForPredictiveDelayTime" -> timingHook = (Hooker)a[0];
                     case "shouldInterceptPredictiveBackAnimation" -> probeHook = (Hooker)a[0];
+                    case "adjustAppearance" -> dimHook = (Hooker)a[0];
                     default -> throw new AssertionError(target[0]);
                 }
                 yield null;
@@ -158,7 +201,7 @@ public final class Check {
         expect(!Policy.matchesDevice());
         Build.VERSION.SDK_INT = 37;
         e.onSystemServerStarting(Check.class::getClassLoader);
-        expect(hooker != null && listener != null && typeHook != null && timingHook != null && probeHook != null);
+        expect(hooker != null && listener != null && typeHook != null && timingHook != null && probeHook != null && dimHook != null);
         for (int t : new int[]{-1,0,1,2,3,4,5,42}) {
             expect(unsupported(t, true) == (t != 2 && t != 3));
             expect(!unsupported(t, false));
@@ -170,6 +213,7 @@ public final class Check {
         expect(call(null, true, null, false) == null);
         Bundle created = call(PKG, true, null, false);
         expect(timingHook != null); timingChecks(prefs,created);
+        dimChecks(prefs);
         expect(PKG.equals(created.getString("packageName")));
         expect(created.getInt("enable", -1) == 1 && created.getInt("whitelist_enforce", -1) == 1);
         expect(call(PKG, true, created, false) == created);

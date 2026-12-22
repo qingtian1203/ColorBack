@@ -41,8 +41,9 @@ final class Direction {
         try {
             route = new HomeRoute(owner, loader);
             route.install();
+            route.installHomeLayers(loader);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | XposedFrameworkError e) {
-            owner.warn(e); // Directional mirroring stays available without home preview.
+            owner.warn(e); // Optional layer cleanup must not disable translation or home preview.
         }
     }
 

@@ -2,6 +2,7 @@ package local.pma120.colorback;
 
 import android.content.Context;
 import android.util.SparseArray;
+import android.view.SurfaceControl;
 import io.github.libxposed.api.XposedInterface.ExceptionMode;
 import io.github.libxposed.api.error.XposedFrameworkError;
 import java.lang.reflect.Field;
@@ -146,6 +147,77 @@ final class HomeRoute {
     }
 
     boolean waitingForFrame() { return waiting; }
+
+    /** After the cross-task runner creates its color layers, but before its first
+     * apply. Only the borrowed runner for this HOME gesture may be adjusted. */
+    void installHomeLayers(ClassLoader loader) throws ReflectiveOperationException {
+        String base = "com.android.wm.shell.back.";
+        Class<?> task = Class.forName(base + "CrossTaskBackAnimation", false, loader);
+        Class<?> bg = Class.forName(base + "BackAnimationBackground", false, loader);
+        Class<?> target = Class.forName("android.view.RemoteAnimationTarget", false, loader);
+        Field runner = field(task, "mBackAnimationRunner", register.getParameterTypes()[1]);
+        Field entering = field(task, "mEnteringTarget", target);
+        Field closing = field(task, "mClosingTarget", target);
+        Field leash = field(target, "leash", SurfaceControl.class);
+        Field transaction = field(task, "mTransaction", SurfaceControl.Transaction.class);
+        Field scrim = field(task, "mScrimLayer", SurfaceControl.class);
+        Field background = field(task, "mBackground", bg);
+        Field fill = field(bg, "mBackgroundSurface", SurfaceControl.class);
+        Method start = task.getDeclaredMethod("startBackAnimation");
+        if (start.getReturnType() != void.class || java.lang.reflect.Modifier.isStatic(start.getModifiers()))
+            throw new NoSuchMethodException("startBackAnimation");
+        Method blur = blurMethod();
+        owner.hook(start).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+            Object result = chain.proceed();
+            if (!selected || controller == null) return result;
+            Object animation = chain.getThisObject();
+            try {
+                Object nav = info.get(controller);
+                if (nav == null || (int)getType.invoke(nav) != HOME || runner.get(animation) != supplied
+                        || slots.get(HOME) != supplied || slots.get(TASK) != supplied) return result;
+                Object open = entering.get(animation), close = closing.get(animation);
+                if (open == null || close == null) return result;
+                SurfaceControl home = (SurfaceControl)leash.get(open), app = (SurfaceControl)leash.get(close);
+                SurfaceControl.Transaction tx = (SurfaceControl.Transaction)transaction.get(animation);
+                if (tx == null || home == null || app == null || !home.isValid() || !app.isValid()) return result;
+                // Alpha is animated again on drag, cancel and commit. Visibility is not.
+                // Leave allocation, continuation state and finish-time cleanup to Shell.
+                Object backing = background.get(animation);
+                hide(tx, (SurfaceControl)scrim.get(animation));
+                if (backing != null) hide(tx, (SurfaceControl)fill.get(backing));
+                if (blur != null) {
+                    // These are transient remote animation leashes, not the app windows.
+                    blur.invoke(tx, home, 0);
+                    blur.invoke(tx, app, 0);
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) { owner.warn(e); }
+            return result;
+        });
+        for (Method m : task.getDeclaredMethods()) {
+            if (m.getName().endsWith("$mstartBackAnimation")) {
+                try { owner.deoptimize(m); } catch (RuntimeException | XposedFrameworkError ignored) { }
+            }
+        }
+        Class<?> callback = Class.forName(base + "CrossTaskBackAnimation$Runner", false, loader);
+        for (Method m : callback.getDeclaredMethods()) {
+            if (m.getName().equals("onAnimationStart")) {
+                try { owner.deoptimize(m); } catch (RuntimeException | XposedFrameworkError ignored) { }
+            }
+        }
+    }
+
+    private static Method blurMethod() {
+        try {
+            Method m = SurfaceControl.Transaction.class.getDeclaredMethod("setBackgroundBlurRadius", SurfaceControl.class, int.class);
+            m.setAccessible(true);
+            return m;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) { return null; }
+    }
+
+    private static void hide(SurfaceControl.Transaction tx, SurfaceControl layer) {
+        if (layer != null && layer.isValid()) tx.setVisibility(layer, false);
+    }
+
     void frame(float x) {
         if (waiting && Float.isFinite(x) && Math.abs(x) > 1) {
             waiting = false;
